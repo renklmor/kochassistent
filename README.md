@@ -127,7 +127,7 @@ nicht als `touch`.
 
 | Bereich | Status | Bemerkung |
 |---|---|---|
-| Spracherkennung | **simuliert** | Wizard löst Intents aus. Optionaler Auto-Modus: echte Erkennung (Web Speech API, `de-DE`, einfache Schlüsselwörter). Auf dem iPad nicht getestet; hört auch die eigene Sprachausgabe mit. |
+| Spracherkennung | **simuliert** | Wizard löst Intents aus. Optionaler Auto-Modus: echte Erkennung (Web Speech API, `de-DE`, einfache Schlüsselwörter). Eingaben während der eigenen Sprachausgabe (und 1 s danach) werden ignoriert. Auf dem iPad nicht getestet. |
 | Erkennungsfehler, Lärm | **simuliert** | auf Knopfdruck im Wizard |
 | Mikrofon-Zustand «verarbeitet» | **simuliert** | Wizard-Taste H; «hört zu / spricht / pausiert» sind echt abgeleitet |
 | Sprachausgabe | **umgesetzt** | Browser-TTS (`speechSynthesis`), Stimme de-CH → de-DE. Jede Ausgabe steht auch als Untertitel da. |
@@ -141,7 +141,7 @@ nicht als `touch`.
 | Dialekterkennung (Schweizerdeutsch) | nicht umgesetzt | |
 | Timer-Funktionen («Stell einen Timer») | nicht umgesetzt | Der Countdown im Führungsmodus ist kein Küchentimer |
 | Mehrere Rezepte, Portionen umrechnen | nicht umgesetzt | |
-| Unterbrechen der Sprachausgabe durch Sprechen (Barge-in) | nicht umgesetzt | eine neue Eingabe bricht die laufende Ausgabe aber ab |
+| Unterbrechen der Sprachausgabe durch Sprechen (Barge-in) | nicht umgesetzt | eine neue Eingabe (Wizard, Touch, Tastatur) bricht die laufende Ausgabe aber ab |
 | Native App (Capacitor) | nicht umgesetzt | siehe Abschnitt 6 |
 
 ---

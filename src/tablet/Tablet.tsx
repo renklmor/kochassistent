@@ -75,7 +75,11 @@ export function Tablet() {
   const [ready, setReady] = useState(false); // erstes Tippen schaltet Ton (iOS) und Wake Lock frei
   const [speaking, setSpeaking] = useState(false);
   const [showIngredients, setShowIngredients] = useState(false);
-  const tts = useMemo(() => new BrowserTTS(setSpeaking), []);
+  const speakingRef = useRef({ now: false, endedAt: 0 });
+  const tts = useMemo(() => new BrowserTTS((b) => {
+    setSpeaking(b);
+    speakingRef.current = { now: b, endedAt: b ? speakingRef.current.endedAt : Date.now() };
+  }), []);
   const wake = useWakeLock(ready);
 
   const act: Act = (intent, source, arg) => send({ type: 'intent', intent, arg, source });
@@ -96,7 +100,12 @@ export function Tablet() {
   useEffect(() => {
     if (!ready) return;
     const input: SpeechInput = auto ? new WebSpeechInput() : new WizardInput();
-    input.start((intent, arg) => actRef.current(intent, 'auto-voice', arg));
+    input.start((intent, arg) => {
+      // Die eigene Sprachausgabe nicht als Befehl verstehen (z. B. «Sag ‹weiter› …»); kein Barge-in.
+      const sp = speakingRef.current;
+      if (sp.now || Date.now() - sp.endedAt < 1000) return;
+      actRef.current(intent, 'auto-voice', arg);
+    });
     return () => input.stop();
   }, [auto, ready]);
 
