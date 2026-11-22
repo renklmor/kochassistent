@@ -1,206 +1,574 @@
+// Tests gegen docs/plan/system-plan.md, Abschnitt 3 (Tabelle 3.4, Uhr 3.5, Hinweise 3.6, Punkte #n aus 3.7).
 import { describe as group, it, expect } from 'vitest';
 import {
-  reduce, initialState, describe, STEP_COUNT, HINT_TEXT, RECIPE,
+  reduce, initialState, describe, hints, stepSpeech, STEP_COUNT, HINT_TEXT, RECIPE,
   type State, type MachineEvent, type Intent, type Mode,
 } from './machine.ts';
-import { UNDO_MS, GUIDE_WAIT_MS } from '../config.ts';
+import { UNDO_MS, GUIDE_WAIT_MS, PROCESS_MS, READ_MS_PER_CHAR, TIME_FACTOR } from '../config.ts';
 
-let clock = 1_000;
-const ev = (type: Intent | 'TICK' | 'RESET', extra: Partial<{ arg: string | number; voice: boolean; at: number }> = {}) =>
-  ({ type, at: (clock += 100), ...extra }) as MachineEvent;
-const run = (s: State, ...events: MachineEvent[]) => events.reduce(reduce, s);
+let clock = 1_000_000;
+const T = () => (clock += 100);
+type Arg = string | number | undefined;
+/** Touch/Tastatur: sofort */
+const inp = (intent: Intent, arg?: Arg, at = T()): MachineEvent => ({ type: 'INPUT', intent, arg, at });
+/** Wizard-Klick (HEAR) + Ende der Verarbeitung (PROCESS) */
+const voice = (intent: Intent, arg?: Arg, at = T()): MachineEvent[] =>
+  [{ type: 'HEAR', intent, arg, at, delayMs: PROCESS_MS }, { type: 'PROCESS', at: at + PROCESS_MS }];
+const run = (s: State, ...events: (MachineEvent | MachineEvent[])[]) => events.flat().reduce(reduce, s);
 const at = (mode: Mode): State => ({ ...initialState(), mode });
-const self = (step: number): State => at({ kind: 'self', step });
-const guided = (step: number, phase: 'reading' | 'working' | 'proposing', until: number | null = null): State =>
+const self = (step: number) => at({ kind: 'self', step });
+const guided = (step: number, phase: 'reading' | 'working' | 'proposing', until: number | null = null) =>
   at({ kind: 'guided', step, phase, until });
-// Bis zur Frage «Bereit für …?» durchticken
-const toProposing = (s: State) => run(s, ev('TICK', { at: 1e12 }), ev('TICK', { at: 2e12 }));
+const proposing = (step: number) => guided(step, 'proposing');
+const d = (s: State) => describe(s.mode);
+/** Ablehnung «–» (Regel m): Modus identisch, Meldung `info` mit nächstem Schritt, Zähler 0 */
+const unchanged = (s: State, ...events: (MachineEvent | MachineEvent[])[]) => {
+  const r = run({ ...s, unknownStreak: 1 }, ...events);
+  expect(r.mode, describe(s.mode)).toBe(s.mode);
+  expect(r.feedback?.kind, describe(s.mode)).toBe('info');
+  expect(r.feedback?.text, describe(s.mode)).toMatch(/Sag zum Beispiel «/);
+  expect(r.unknownStreak).toBe(0);
+};
+/** Rückfrage wiederholen («Frage») */
+const asks = (c: State, e: MachineEvent, question: string) => {
+  const r = run(c, e);
+  expect(r.mode).toBe(c.mode);
+  expect(r.feedback?.kind).toBe('info');
+  expect(r.say?.text).toBe(question);
+};
+const CONFIRM_Q = 'Kochen wirklich beenden? Sag Ja oder Nein.';
+const paused = (s: State) => run(s, inp('PAUSE'));
+const finished = at({ kind: 'finished' });
+const cancelled = (n: number) => at({ kind: 'cancelled', lastStep: n });
+const untilOf = (s: State) => (s.mode as { until: number | null }).until;
+const clarifyAt = (s: State) => run(s, inp('QUANTITY_AMBIGUOUS'));
+const confirmAt = (s: State) => run(s, inp('CANCEL'));
+const ALL: State[] = [
+  initialState(), self(3), guided(3, 'working', 9e12), proposing(3), clarifyAt(self(6)),
+  run(self(3), inp('PAUSE')), confirmAt(self(3)), at({ kind: 'finished' }), at({ kind: 'cancelled', lastStep: 4 }),
+];
 
-group('Tabelle der Intents', () => {
-  it('START: start → self(1)', () => {
-    expect(describe(run(initialState(), ev('START')).mode)).toBe('self(1)');
+group('3.4 Zeile START', () => {
+  it('start → self(1); finished → self(1) [k]; cancelled(n) → self(n) [j]', () => {
+    expect(d(run(initialState(), inp('START')))).toBe('self(1)');
+    expect(d(run(at({ kind: 'finished' }), inp('START')))).toBe('self(1)');
+    expect(d(run(at({ kind: 'cancelled', lastStep: 4 }), inp('START')))).toBe('self(4)');
   });
-  it('NEXT: Schritt +1', () => {
-    expect(describe(run(self(3), ev('NEXT')).mode)).toBe('self(4)');
+  it('self/guided/paused: abgelehnt', () => {
+    for (const s of [self(3), guided(3, 'working', 9e12), proposing(3), run(self(3), inp('PAUSE'))]) unchanged(s, inp('START'));
   });
-  it('NEXT im Führungsmodus in proposing = Bestätigung → nächster Schritt vorlesen', () => {
-    const s = toProposing(run(self(2), ev('GUIDE_ON')));
-    expect(describe(s.mode)).toBe('guided(2,proposing)');
-    expect(s.say?.text).toBe('Bereit für Schritt 3?');
-    expect(describe(run(s, ev('NEXT')).mode)).toBe('guided(3,reading)');
+});
+
+group('3.4 Zeile NEXT', () => {
+  it('start → self(1) [e]; self(n) → self(n+1); letzter Schritt → finished', () => {
+    expect(d(run(initialState(), inp('NEXT')))).toBe('self(1)');
+    expect(d(run(self(3), inp('NEXT')))).toBe('self(4)');
+    expect(d(run(self(STEP_COUNT), inp('NEXT')))).toBe('finished');
   });
-  it('BACK: Schritt −1', () => {
-    expect(describe(run(self(4), ev('BACK')).mode)).toBe('self(3)');
+  it('guided(n, Phase) → guided(n+1, reading) [g]; letzter → finished', () => {
+    expect(d(run(guided(3, 'working', 9e12), inp('NEXT')))).toBe('guided(4,reading)');
+    expect(d(run(guided(3, 'reading', 9e12), inp('NEXT')))).toBe('guided(4,reading)');
+    expect(d(run(guided(STEP_COUNT, 'working', 9e12), inp('NEXT')))).toBe('finished');
   });
-  it('REPEAT: Schritt erneut vorlesen, Zustand bleibt', () => {
-    const s = self(4);
-    const r = run(s, ev('REPEAT'));
-    expect(r.mode).toBe(s.mode);
-    expect(r.say?.text).toContain('Schritt 4.');
+  it('proposing: Bestätigung', () => {
+    expect(d(run(proposing(3), inp('NEXT')))).toBe('guided(4,reading)');
+    expect(d(run(proposing(STEP_COUNT), inp('NEXT')))).toBe('finished');
   });
-  it('GOTO(n): direkt zu Schritt n', () => {
-    expect(describe(run(self(1), ev('GOTO', { arg: 4 })).mode)).toBe('self(4)');
+  it('paused = RESUME', () => {
+    expect(d(run(self(5), inp('PAUSE'), inp('NEXT')))).toBe('self(5)');
   });
-  it('QUANTITY: Antwort + Einblendung, Zustand bleibt', () => {
-    const s = self(2);
-    const r = run(s, ev('QUANTITY', { arg: 'kokosmilch' }));
-    expect(r.mode).toBe(s.mode);
+  it('finished/cancelled: abgelehnt', () => {
+    unchanged(at({ kind: 'finished' }), inp('NEXT'));
+    unchanged(at({ kind: 'cancelled', lastStep: 2 }), inp('NEXT'));
+  });
+});
+
+group('3.4 Zeile BACK', () => {
+  it('self/guided: Schritt −1, guided bleibt guided', () => {
+    expect(d(run(self(4), inp('BACK')))).toBe('self(3)');
+    expect(d(run(guided(4, 'working', 9e12), inp('BACK')))).toBe('guided(3,reading)');
+    expect(d(run(proposing(4), inp('BACK')))).toBe('guided(3,reading)');
+  });
+  it('Grenzfall: BACK bei Schritt 1 bleibt, Meldung mit nächstem Schritt', () => {
+    const r = run(self(1), inp('BACK'));
+    expect(d(r)).toBe('self(1)');
+    expect(r.feedback?.kind).toBe('info');
+    expect(r.feedback?.text).toMatch(/schon bei Schritt 1\. Sag zum Beispiel «weiter» oder «zurück»/);
+  });
+  it('start/paused/finished/cancelled: abgelehnt [m]', () => {
+    for (const s of [initialState(), run(self(3), inp('PAUSE')), at({ kind: 'finished' }), at({ kind: 'cancelled', lastStep: 3 })]) unchanged(s, inp('BACK'));
+  });
+});
+
+group('3.4 Zeile REPEAT', () => {
+  it('self/guided/proposing/paused: Schritt vorlesen, Zustand bleibt (#17)', () => {
+    for (const s of [self(4), guided(4, 'working', 9e12), proposing(4), run(self(4), inp('PAUSE'))]) {
+      const r = run(s, inp('REPEAT'));
+      expect(r.mode).toBe(s.mode);
+      expect(r.say?.text).toMatch(/^Schritt 4\./);
+    }
+  });
+  it('start/finished/cancelled: abgelehnt', () => {
+    for (const s of [initialState(), at({ kind: 'finished' }), at({ kind: 'cancelled', lastStep: 2 })]) unchanged(s, inp('REPEAT'));
+  });
+});
+
+group('3.4 Zeile GOTO', () => {
+  it('self → self(k); guided → G(k)', () => {
+    expect(d(run(self(1), inp('GOTO', 4)))).toBe('self(4)');
+    expect(d(run(guided(1, 'working', 9e12), inp('GOTO', 6)))).toBe('guided(6,reading)');
+    expect(d(run(proposing(1), inp('GOTO', 6)))).toBe('guided(6,reading)');
+  });
+  it('ungültiges k wird abgelehnt', () => {
+    for (const k of [0, STEP_COUNT + 1, 'x', 2.5]) unchanged(self(2), inp('GOTO', k));
+  });
+  it('start/paused/finished/cancelled: abgelehnt [m]', () => {
+    for (const s of [initialState(), run(self(3), inp('PAUSE')), at({ kind: 'finished' }), at({ kind: 'cancelled', lastStep: 3 })]) unchanged(s, inp('GOTO', 2));
+  });
+});
+
+group('3.4 Zeile QUANTITY', () => {
+  it('Menge sprechen und einblenden, Zustand bleibt (auch paused/finished/cancelled [l])', () => {
+    for (const s of [initialState(), self(2), guided(2, 'working', 9e12), proposing(2), run(self(2), inp('PAUSE')), at({ kind: 'finished' }), at({ kind: 'cancelled', lastStep: 2 })]) {
+      const r = run(s, inp('QUANTITY', 'kokosmilch'));
+      expect(r.mode).toBe(s.mode);
+      expect(r.quantity?.id).toBe('kokosmilch');
+      expect(r.say?.text).toBe('Für Kokosmilch brauchst du 400 ml.');
+    }
+    expect(run(self(2), inp('QUANTITY', 'currypaste')).say?.text).toBe('Für rote Currypaste brauchst du 2 Esslöffel.');
+  });
+  it('unbekannte Zutat wird abgelehnt', () => unchanged(self(2), inp('QUANTITY', 'butter')));
+});
+
+group('3.4 Zeile QUANTITY_AMBIGUOUS / clarify', () => {
+  it('Optionen = Zutaten des Schritts (≥ 2), Frage aus den Namen', () => {
+    const r = clarifyAt(self(6));
+    expect(r.mode).toMatchObject({ kind: 'clarify', options: ['kokosmilch', 'zwiebel', 'peperoni'], question: 'Meinst du Kokosmilch, Zwiebel oder rote Peperoni?' });
+    expect(r.say?.text).toBe('Meinst du Kokosmilch, Zwiebel oder rote Peperoni?');
+  });
+  it('Übersicht und Schritt mit < 2 Zutaten: clarifyFallback aus recipe.json', () => {
+    expect(clarifyAt(initialState()).mode).toMatchObject({ options: RECIPE.clarifyFallback });
+    expect(clarifyAt(self(3)).mode).toMatchObject({ options: RECIPE.clarifyFallback }); // Schritt 3 hat 1 Zutat
+  });
+  it('cancelled/finished: clarifyFallback, nicht die Zutaten des letzten Schritts', () => {
+    expect(clarifyAt(cancelled(6)).mode).toMatchObject({ options: RECIPE.clarifyFallback });
+    expect(clarifyAt(finished).mode).toMatchObject({ options: RECIPE.clarifyFallback });
+    expect(clarifyAt(paused(self(6))).mode).toMatchObject({ options: ['kokosmilch', 'zwiebel', 'peperoni'] });
+  });
+  it('aus jedem Zustand ausser Rückfragen erreichbar, resumeTo = vorheriger Zustand', () => {
+    for (const s of [initialState(), self(6), guided(6, 'working', 9e12), proposing(6), run(self(6), inp('PAUSE')), at({ kind: 'finished' }), at({ kind: 'cancelled', lastStep: 6 })]) {
+      const r = clarifyAt(s);
+      expect(r.mode).toMatchObject({ kind: 'clarify', resumeTo: s.mode });
+    }
+  });
+  it('angebotene Zutat → Menge + zurück zu resumeTo', () => {
+    const r = run(clarifyAt(self(6)), inp('QUANTITY', 'kokosmilch'));
+    expect(d(r)).toBe('self(6)');
     expect(r.quantity?.id).toBe('kokosmilch');
-    expect(r.say?.text).toBe('Für Kokosmilch brauchst du 400 ml.');
-    expect(run(s, ev('QUANTITY', { arg: 'currypaste' })).say?.text).toBe('Für rote Currypaste brauchst du 2 Esslöffel.');
   });
-  it('PAUSE: → paused(resumeTo)', () => {
-    expect(describe(run(self(5), ev('PAUSE')).mode)).toBe('paused(self(5))');
+  it('nicht angebotene Zutat → Frage wiederholen', () => {
+    const c = clarifyAt(self(6));
+    const r = run(c, inp('QUANTITY', 'reis'));
+    expect(r.mode).toBe(c.mode);
+    expect(r.say?.text).toBe('Meinst du Kokosmilch, Zwiebel oder rote Peperoni?');
   });
-  it('RESUME: paused → genau derselbe Schritt', () => {
-    expect(describe(run(self(5), ev('PAUSE'), ev('RESUME')).mode)).toBe('self(5)');
+  it('«Nein» / Abbrechen verwerfen die Rückfrage ohne Änderung (Cancel ≠ Undo)', () => {
+    expect(d(run(clarifyAt(self(6)), inp('NO')))).toBe('self(6)');
+    expect(d(run(clarifyAt(self(6)), inp('CANCEL')))).toBe('self(6)');
   });
-  it('GUIDE_ON: self(n) → guided(n, reading)', () => {
-    expect(describe(run(self(3), ev('GUIDE_ON')).mode)).toBe('guided(3,reading)');
+  it('Grenzfall: jeder andere Intent wiederholt die Frage', () => {
+    const c = clarifyAt(self(6));
+    for (const t of ['START', 'NEXT', 'BACK', 'REPEAT', 'GOTO', 'QUANTITY_AMBIGUOUS', 'PAUSE', 'RESUME', 'GUIDE_ON', 'GUIDE_OFF', 'NOT_YET', 'UNDO', 'YES'] as const) {
+      const r = run(c, inp(t, t === 'GOTO' ? 2 : undefined));
+      expect(r.mode).toBe(c.mode);
+      expect(r.say?.text).toBe('Meinst du Kokosmilch, Zwiebel oder rote Peperoni?');
+      expect(r.unknownStreak).toBe(0);
+    }
   });
-  it('GUIDE_OFF: guided(n, …) → self(n)', () => {
-    for (const phase of ['reading', 'working', 'proposing'] as const)
-      expect(describe(run(guided(3, phase), ev('GUIDE_OFF')).mode)).toBe('self(3)');
+  it('UNKNOWN in clarify: Fehler + Frage, zählt für den Touch-Hinweis (C10)', () => {
+    const c = clarifyAt(self(6));
+    const r1 = run(c, inp('UNKNOWN'));
+    expect(r1.say?.text).toContain('Meinst du Kokosmilch');
+    expect(run(r1, inp('UNKNOWN')).feedback?.kind).toBe('hint');
   });
-  it('NOT_YET: proposing → working, nach Wartezeit erneut fragen', () => {
-    const s = toProposing(guided(2, 'reading', 0));
-    const r = run(s, ev('NOT_YET', { at: 5_000 }));
-    expect(r.mode).toMatchObject({ kind: 'guided', step: 2, phase: 'working', until: 5_000 + GUIDE_WAIT_MS });
-    expect(describe(run(r, ev('TICK', { at: 5_000 + GUIDE_WAIT_MS - 1 })).mode)).toBe('guided(2,working)');
-    const asked = run(r, ev('TICK', { at: 5_000 + GUIDE_WAIT_MS }));
-    expect(describe(asked.mode)).toBe('guided(2,proposing)');
+  it('clarify friert die Führungsmodus-Uhr ein (#5)', () => {
+    const s = guided(6, 'working', 50_000);
+    const r = run(s, inp('QUANTITY_AMBIGUOUS', undefined, 10_000), inp('QUANTITY', 'zwiebel'));
+    expect(r.mode).toMatchObject({ kind: 'guided', phase: 'working' });
+    const r2 = run(s, inp('QUANTITY_AMBIGUOUS', undefined, 10_000), inp('NO', undefined, 14_000));
+    expect(r2.mode).toEqual({ kind: 'guided', step: 6, phase: 'working', until: 54_000 });
+  });
+});
+
+group('3.4 Zeile PAUSE / RESUME', () => {
+  it('self/guided/proposing → paused(resumeTo)', () => {
+    expect(d(run(self(5), inp('PAUSE')))).toBe('paused(self(5))');
+    expect(d(run(guided(5, 'working', 9e12), inp('PAUSE')))).toBe('paused(guided(5,working))');
+    expect(d(run(proposing(5), inp('PAUSE')))).toBe('paused(guided(5,proposing))');
+  });
+  it('RESUME → exakt derselbe Zustand, Uhr mit Restzeit [h]', () => {
+    expect(d(run(self(5), inp('PAUSE'), inp('RESUME')))).toBe('self(5)');
+    const r = run(guided(2, 'working', 50_000), inp('PAUSE', undefined, 10_000), { type: 'TICK', at: 99_000 }, inp('RESUME', undefined, 100_000));
+    expect(r.mode).toEqual({ kind: 'guided', step: 2, phase: 'working', until: 140_000 });
+  });
+  it('PAUSE in paused/start/finished/cancelled abgelehnt; RESUME ausserhalb paused/cancelled abgelehnt', () => {
+    for (const s of [run(self(3), inp('PAUSE')), initialState(), at({ kind: 'finished' }), at({ kind: 'cancelled', lastStep: 2 })]) unchanged(s, inp('PAUSE'));
+    for (const s of [initialState(), self(3), guided(3, 'working', 9e12), proposing(3), at({ kind: 'finished' })]) unchanged(s, inp('RESUME'));
+  });
+  it('RESUME in cancelled = Wiedereinstieg in Selbststeuerung [j, #18]', () => {
+    expect(d(run(at({ kind: 'cancelled', lastStep: 4 }), inp('RESUME')))).toBe('self(4)');
+  });
+});
+
+group('3.4 Zeilen GUIDE_ON / GUIDE_OFF', () => {
+  it('self(n) → guided(n, reading); start → guided(1, reading) [f]', () => {
+    expect(d(run(self(3), inp('GUIDE_ON')))).toBe('guided(3,reading)');
+    expect(d(run(initialState(), inp('GUIDE_ON')))).toBe('guided(1,reading)');
+  });
+  it('Grenzfall: GUIDE_ON im Führungsmodus ändert nichts', () => {
+    for (const s of [guided(3, 'working', 9e12), proposing(3)]) {
+      const r = run(s, inp('GUIDE_ON'));
+      expect(r.mode).toBe(s.mode);
+      expect(r.feedback?.text).toContain('schon aktiv');
+    }
+  });
+  it('GUIDE_OFF: guided(n, …) → self(n), in self abgelehnt', () => {
+    for (const p of ['reading', 'working', 'proposing'] as const) expect(d(run(guided(3, p, 9e12), inp('GUIDE_OFF')))).toBe('self(3)');
+    unchanged(self(3), inp('GUIDE_OFF'));
+  });
+  it('in paused: «Zuerst fortsetzen» (#19)', () => {
+    const p = run(guided(3, 'working', 9e12), inp('PAUSE'));
+    for (const t of ['GUIDE_ON', 'GUIDE_OFF'] as const) expect(run(p, inp(t)).feedback?.text).toContain('Zuerst fortsetzen');
+  });
+});
+
+group('3.4 Zeile NOT_YET', () => {
+  it('proposing → working, erneute Frage nach der Wartezeit', () => {
+    const r = run(proposing(2), inp('NOT_YET', undefined, 5_000));
+    expect(r.mode).toMatchObject({ kind: 'guided', phase: 'working', until: 5_000 + GUIDE_WAIT_MS });
+    expect(d(run(r, { type: 'TICK', at: 5_000 + GUIDE_WAIT_MS - 1 }))).toBe('guided(2,working)');
+    const asked = run(r, { type: 'TICK', at: 5_000 + GUIDE_WAIT_MS });
+    expect(d(asked)).toBe('guided(2,proposing)');
     expect(asked.say?.text).toBe('Bereit für Schritt 3?');
   });
-  it('CANCEL: → confirmCancel; «Ja» → cancelled; «Nein» → zurück', () => {
-    const c = run(self(4), ev('CANCEL'));
-    expect(describe(c.mode)).toBe('confirmCancel(self(4))');
-    expect(describe(run(c, ev('YES')).mode)).toBe('cancelled(4)');
-    expect(describe(run(c, ev('NO')).mode)).toBe('self(4)');
+  it('ausserhalb proposing abgelehnt', () => {
+    for (const s of [self(2), guided(2, 'working', 9e12), initialState()]) unchanged(s, inp('NOT_YET'));
   });
-  it('UNKNOWN: Zustand ändert sich nie, Rückmeldung «Nicht verstanden»', () => {
-    const states = [initialState(), self(3), guided(2, 'working', 9e9), run(self(3), ev('PAUSE')), run(self(3), ev('CANCEL')), at({ kind: 'finished' }), at({ kind: 'cancelled', lastStep: 2 })];
-    for (const s of states) {
-      const r = run(s, ev('UNKNOWN'));
-      expect(r.mode).toBe(s.mode);
-      expect(r.feedback).toMatchObject({ kind: 'error', text: 'Nicht verstanden.' });
+});
+
+group('3.4 Zeilen YES / NO', () => {
+  it('YES in proposing = NEXT [b], NO in proposing = NOT_YET [c]', () => {
+    expect(d(run(proposing(2), inp('YES')))).toBe('guided(3,reading)');
+    expect(d(run(proposing(2), inp('NO')))).toBe('guided(2,working)');
+  });
+  it('NO bei offenem Rückgängig-Fenster = UNDO [d]', () => {
+    expect(d(run(self(3), voice('NEXT', undefined, 10_000), voice('NO', undefined, 12_000)))).toBe('self(3)');
+  });
+  it('YES/NO ohne Bezug abgelehnt', () => {
+    for (const s of [initialState(), self(3), guided(3, 'working', 9e12), at({ kind: 'finished' })]) {
+      unchanged(s, inp('YES'));
+      unchanged(s, inp('NO'));
     }
   });
 });
 
-group('Regeln', () => {
-  it('nach 2 UNKNOWN in Folge kommt der Touch-Hinweis', () => {
-    const r = run(self(3), ev('UNKNOWN'), ev('UNKNOWN'));
-    expect(r.feedback).toMatchObject({ kind: 'hint', text: HINT_TEXT });
-    expect(r.mode).toEqual({ kind: 'self', step: 3 });
+group('3.4 Zeile CANCEL / confirmCancel', () => {
+  it('self/guided/paused → confirmCancel [i]; «Ja» → cancelled, «Nein» → resumeTo', () => {
+    for (const s of [self(4), guided(4, 'working', 9e12), proposing(4), run(self(4), inp('PAUSE'))]) {
+      const c = confirmAt(s);
+      expect(c.mode).toMatchObject({ kind: 'confirmCancel', resumeTo: s.mode });
+      expect(d(run(c, inp('YES')))).toBe('cancelled(4)');
+      expect(d(run(c, inp('NO')))).toBe(d(s));
+    }
   });
-  it('jeder erkannte Intent setzt den Zähler zurück (auch wenn er nichts bewirkt)', () => {
-    const r = run(self(1), ev('UNKNOWN'), ev('BACK'), ev('UNKNOWN'));
-    expect(r.unknownStreak).toBe(1);
-    expect(r.feedback?.kind).toBe('error');
+  it('start/finished/cancelled: abgelehnt', () => {
+    for (const s of [initialState(), at({ kind: 'finished' }), at({ kind: 'cancelled', lastStep: 2 })]) unchanged(s, inp('CANCEL'));
   });
-  it('jede erkannte Eingabe wird quittiert: «Verstanden: ‹weiter› → Schritt 4»', () => {
-    expect(run(self(3), ev('NEXT')).feedback).toMatchObject({ kind: 'ack', text: 'Verstanden: «weiter» → Schritt 4' });
-  });
-  it('Schrittwechsel per Sprache öffnet 5 s Rückgängig, «Nein, zurück» stellt den vorigen Zustand her', () => {
-    const r = run(self(3), ev('NEXT', { voice: true, at: 10_000 }));
-    expect(r.undo).toEqual({ to: { kind: 'self', step: 3 }, until: 10_000 + UNDO_MS });
-    expect(describe(run(r, ev('UNDO', { at: 12_000 })).mode)).toBe('self(3)');
-    expect(describe(run(r, ev('NO', { at: 12_000 })).mode)).toBe('self(3)');
-  });
-  it('nach Ablauf des Fensters ist Rückgängig nicht mehr möglich', () => {
-    const r = run(self(3), ev('NEXT', { voice: true, at: 10_000 }), ev('UNDO', { at: 10_000 + UNDO_MS }));
-    expect(describe(r.mode)).toBe('self(4)');
-    expect(r.feedback?.kind).toBe('info');
-  });
-  it('Schrittwechsel per Touch öffnet kein Rückgängig-Fenster', () => {
-    expect(run(self(3), ev('NEXT')).undo).toBeNull();
-  });
-  it('REPEAT/QUANTITY lassen ein offenes Rückgängig-Fenster bestehen', () => {
-    const r = run(self(3), ev('NEXT', { voice: true, at: 10_000 }), ev('REPEAT', { at: 10_500 }));
-    expect(r.undo).not.toBeNull();
-  });
-  it('am letzten Schritt führt NEXT nach finished', () => {
-    expect(run(self(STEP_COUNT), ev('NEXT')).mode).toEqual({ kind: 'finished' });
-    expect(run(toProposing(guided(STEP_COUNT, 'reading', 0)), ev('NEXT')).mode).toEqual({ kind: 'finished' });
-  });
-  it('der Countdown schaltet nie selbst weiter, egal wie viel Zeit vergeht', () => {
-    let s = guided(2, 'reading', 0);
-    for (let t = 1; t < 10; t++) s = reduce(s, { type: 'TICK', at: t * 1e9 });
-    expect(describe(s.mode)).toBe('guided(2,proposing)');
-  });
-  it('Rezeptdaten: mindestens 7 Schritte, Kokosmilch und Currypaste vorhanden', () => {
-    expect(STEP_COUNT).toBeGreaterThanOrEqual(7);
-    expect(RECIPE.ingredients.map((i) => i.id)).toEqual(expect.arrayContaining(['kokosmilch', 'currypaste']));
-  });
-});
-
-group('Grenzfälle', () => {
-  it('BACK bei Schritt 1 bleibt bei 1 mit Hinweis', () => {
-    const s = self(1);
-    const r = run(s, ev('BACK'));
-    expect(r.mode).toBe(s.mode);
-    expect(r.feedback?.text).toContain('schon bei Schritt 1');
-  });
-  it('NEXT im Zustand paused = RESUME', () => {
-    expect(describe(run(self(5), ev('PAUSE'), ev('NEXT')).mode)).toBe('self(5)');
-  });
-  it('GUIDE_ON im Führungsmodus ändert nichts', () => {
-    const s = guided(3, 'working', 9e9);
-    const r = run(s, ev('GUIDE_ON'));
-    expect(r.mode).toBe(s.mode);
-    expect(r.feedback?.text).toContain('schon aktiv');
-  });
-  it('confirmCancel: nur Ja/Nein, sonst Rückfrage wiederholen', () => {
-    const c = run(self(4), ev('CANCEL'));
-    for (const t of ['NEXT', 'BACK', 'PAUSE', 'GUIDE_ON', 'START', 'REPEAT', 'CANCEL'] as const) {
-      const r = run(c, ev(t));
+  it('Grenzfall: in confirmCancel gilt nur Ja/Nein, sonst Rückfrage wiederholen (auch UNDO, #4)', () => {
+    const c = confirmAt(self(4));
+    for (const t of ['START', 'NEXT', 'BACK', 'REPEAT', 'GOTO', 'QUANTITY', 'QUANTITY_AMBIGUOUS', 'PAUSE', 'RESUME', 'GUIDE_ON', 'GUIDE_OFF', 'NOT_YET', 'UNDO', 'CANCEL'] as const) {
+      const r = run(c, inp(t, t === 'GOTO' ? 2 : t === 'QUANTITY' ? 'kokosmilch' : undefined));
       expect(r.mode).toBe(c.mode);
       expect(r.say?.text).toBe('Kochen wirklich beenden? Sag Ja oder Nein.');
     }
-    expect(run(c, ev('UNKNOWN')).say?.text).toContain('Kochen wirklich beenden?');
+    expect(run(c, inp('UNKNOWN')).say?.text).toContain('Kochen wirklich beenden?');
   });
-  it('«Nein» nach Beenden-Rückfrage im Führungsmodus: Uhr läuft genau dort weiter', () => {
-    const s = guided(2, 'working', 50_000);
-    const r = run(s, ev('CANCEL', { at: 10_000 }), ev('NO', { at: 13_000 }));
+  it('«Nein» im Führungsmodus: Uhr läuft mit Restzeit weiter [h]', () => {
+    const r = run(guided(2, 'working', 50_000), inp('CANCEL', undefined, 10_000), inp('NO', undefined, 13_000));
     expect(r.mode).toEqual({ kind: 'guided', step: 2, phase: 'working', until: 53_000 });
   });
-  it('Pause im Führungsmodus: Restzeit bleibt erhalten', () => {
-    const s = guided(2, 'working', 50_000);
-    const r = run(s, ev('PAUSE', { at: 10_000 }), ev('TICK', { at: 99_000 }), ev('RESUME', { at: 100_000 }));
-    expect(r.mode).toEqual({ kind: 'guided', step: 2, phase: 'working', until: 140_000 });
+});
+
+group('3.4 Zeile UNKNOWN + Regeln', () => {
+  it('UNKNOWN ändert den Zustand in keinem Zustand', () => {
+    for (const s of ALL) {
+      const r = run(s, inp('UNKNOWN'));
+      expect(r.mode).toBe(s.mode);
+      expect(r.feedback?.kind).toBe('error');
+    }
   });
-  it('Abbrechen aus der Pause und «Nein» kehrt in die Pause zurück', () => {
-    const p = run(self(3), ev('PAUSE'));
-    expect(run(p, ev('CANCEL'), ev('NO')).mode).toEqual(p.mode);
+  it('Fehlermeldung nennt Problem und nächsten Schritt aus hints() (E11)', () => {
+    expect(run(self(3), inp('UNKNOWN')).feedback?.text).toBe('Das habe ich nicht verstanden. Sag zum Beispiel «weiter» oder «zurück» – oder tippe unten.');
+    expect(run(proposing(3), inp('UNKNOWN')).feedback?.text).toContain('«ja» oder «noch nicht»');
   });
-  it('cancelled: Wiedereinstieg am letzten Schritt', () => {
-    const c = run(self(4), ev('CANCEL'), ev('YES'));
-    expect(describe(run(c, ev('START')).mode)).toBe('self(4)');
-    expect(describe(run(c, ev('RESUME')).mode)).toBe('self(4)');
+  it('nach 2 UNKNOWN in Folge: Touch-Hinweis; erkannter Intent setzt zurück (auch abgelehnte)', () => {
+    expect(run(self(3), inp('UNKNOWN'), inp('UNKNOWN')).feedback).toMatchObject({ kind: 'hint', text: HINT_TEXT });
+    const r = run(self(1), inp('UNKNOWN'), inp('BACK'), inp('UNKNOWN'));
+    expect(r.unknownStreak).toBe(1);
+    expect(r.feedback?.kind).toBe('error');
   });
-  it('GOTO ausserhalb des Rezepts wird abgelehnt', () => {
-    for (const n of [0, STEP_COUNT + 1, 'x']) expect(describe(run(self(2), ev('GOTO', { arg: n })).mode)).toBe('self(2)');
+  it('Quittung mit Ergebnis: «Verstanden: «weiter» → Schritt 4»', () => {
+    expect(run(self(3), inp('NEXT')).feedback).toMatchObject({ kind: 'ack', text: 'Verstanden: «weiter» → Schritt 4' });
   });
-  it('GOTO und BACK bleiben im Führungsmodus', () => {
-    expect(describe(run(guided(3, 'working', 9e9), ev('GOTO', { arg: 6 })).mode)).toBe('guided(6,reading)');
-    expect(describe(run(guided(3, 'working', 9e9), ev('BACK')).mode)).toBe('guided(2,reading)');
+});
+
+group('processing (pending, 3.2/3.3)', () => {
+  it('HEAR: Modus bleibt, pending gesetzt, Fortschritt sichtbar, noch kein Ergebnis', () => {
+    const s = self(3);
+    const r = run(s, { type: 'HEAR', intent: 'NEXT', at: 10_000, delayMs: 1000 });
+    expect(r.mode).toBe(s.mode);
+    expect(r.pending).toMatchObject({ intent: 'NEXT', since: 10_000, until: 11_000 });
+    expect(r.feedback).toMatchObject({ kind: 'progress', text: 'Gehört: «weiter» – verarbeite …' });
   });
-  it('«Nein» im proposing = Noch nicht', () => {
-    expect(describe(run(toProposing(guided(2, 'reading', 0)), ev('NO')).mode)).toBe('guided(2,working)');
+  it('UNKNOWN zeigt beim Klick nur «verarbeite …»', () => {
+    expect(run(self(3), { type: 'HEAR', intent: 'UNKNOWN', at: 1, delayMs: 1000 }).feedback?.text).toBe('verarbeite …');
   });
-  it('«Ja» im proposing = Bestätigung', () => {
-    expect(describe(run(toProposing(guided(2, 'reading', 0)), ev('YES')).mode)).toBe('guided(3,reading)');
+  it('PROCESS führt aus und leert pending', () => {
+    const r = run(self(3), voice('NEXT'));
+    expect(d(r)).toBe('self(4)');
+    expect(r.pending).toBeNull();
   });
-  it('unpassende Befehle in start/finished ändern nichts', () => {
-    for (const s of [initialState(), at({ kind: 'finished' })])
-      for (const t of ['PAUSE', 'BACK', 'GUIDE_OFF', 'NOT_YET', 'CANCEL', 'UNDO'] as const)
-        expect(run(s, ev(t)).mode).toBe(s.mode);
+  it('zweite Wizard-Eingabe während processing wird ignoriert (B6)', () => {
+    const h = run(self(3), { type: 'HEAR', intent: 'NEXT', at: 1, delayMs: 1000 });
+    expect(run(h, { type: 'HEAR', intent: 'BACK', at: 2, delayMs: 1000 })).toBe(h);
   });
-  it('NOT_YET ausserhalb von proposing ändert nichts', () => {
-    const s = guided(2, 'working', 9e9);
-    expect(run(s, ev('NOT_YET')).mode).toBe(s.mode);
+  it('Touch während processing wirkt sofort und verwirft die wartende Eingabe (B6)', () => {
+    const r = run(self(3), { type: 'HEAR', intent: 'NEXT', at: 1, delayMs: 1000 }, inp('BACK', undefined, 2), { type: 'PROCESS', at: 1001 });
+    expect(d(r)).toBe('self(2)');
+    expect(r.pending).toBeNull();
   });
-  it('RESET → Rezeptanfang', () => {
-    expect(run(self(5), ev('RESET'))).toEqual(initialState());
+  it('TICK während processing wirkt normal (#8)', () => {
+    const r = run(guided(2, 'reading', 5), { type: 'HEAR', intent: 'REPEAT', at: 1, delayMs: 1000 }, { type: 'TICK', at: 10 });
+    expect(d(r)).toBe('guided(2,working)');
+    expect(r.pending).not.toBeNull();
+  });
+  it('PROCESS ohne pending ändert nichts', () => {
+    const s = self(2);
+    expect(run(s, { type: 'PROCESS', at: 5 })).toBe(s);
+  });
+});
+
+group('Rückgängig-Fenster', () => {
+  it('öffnet nach Schrittwechsel per Sprache (5 s ab Ausführung), UNDO stellt den vorigen Zustand her', () => {
+    const r = run(self(3), voice('NEXT', undefined, 10_000));
+    expect(r.undo).toEqual({ to: { kind: 'self', step: 3 }, until: 10_000 + PROCESS_MS + UNDO_MS });
+    expect(d(run(r, voice('UNDO', undefined, 12_000)))).toBe('self(3)');
+    expect(d(run(r, inp('UNDO', undefined, 12_000)))).toBe('self(3)'); // Touch «Rückgängig»
+  });
+  it('Grenzfall: UNDO ausserhalb des Fensters abgelehnt', () => {
+    const r = run(self(3), voice('NEXT', undefined, 10_000), inp('UNDO', undefined, 10_000 + PROCESS_MS + UNDO_MS));
+    expect(d(r)).toBe('self(4)');
+    expect(r.feedback?.text).toContain('nichts rückgängig');
+    unchanged(self(3), inp('UNDO'));
+  });
+  it('UNDO gilt am Klickzeitpunkt, auch wenn die Verarbeitung danach endet (#14)', () => {
+    const r = run(self(3), voice('NEXT', undefined, 10_000));
+    const lateClick = r.undo!.until - 100;
+    const done = run(r, { type: 'HEAR', intent: 'UNDO', at: lateClick, delayMs: 3000 }, { type: 'PROCESS', at: lateClick + 3000 });
+    expect(d(done)).toBe('self(3)');
+  });
+  it('kein Fenster nach Touch-Schrittwechsel, nach start→self(1) oder GOTO auf denselben Schritt (Definition 3.4)', () => {
+    expect(run(self(3), inp('NEXT')).undo).toBeNull();
+    expect(run(initialState(), voice('START')).undo).toBeNull();
+    expect(run(self(3), voice('GOTO', 3)).undo).toBeNull();
+  });
+  it('NEXT am letzten Schritt per Sprache öffnet das Fenster, UNDO aus finished zurück', () => {
+    const r = run(self(STEP_COUNT), voice('NEXT', undefined, 10_000));
+    expect(d(r)).toBe('finished');
+    expect(d(run(r, voice('UNDO', undefined, 11_500)))).toBe(`self(${STEP_COUNT})`);
+  });
+  it('REPEAT/QUANTITY lassen es offen, andere Modusänderungen schliessen es', () => {
+    const r = run(self(3), voice('NEXT', undefined, 10_000));
+    expect(run(r, inp('REPEAT', undefined, 11_200)).undo).not.toBeNull();
+    expect(run(r, inp('QUANTITY', 'reis')).undo).not.toBeNull();
+    expect(run(r, inp('PAUSE', undefined, 11_200)).undo).toBeNull();
+  });
+  it('TICK-Phasenwechsel schliesst es nicht (#12)', () => {
+    const r = run(guided(3, 'working', 9e12), voice('NEXT', undefined, 10_000));
+    expect(d(r)).toBe('guided(4,reading)');
+    const ticked = run(r, { type: 'TICK', at: (r.mode as { until: number }).until });
+    expect(d(ticked)).toBe('guided(4,working)');
+    expect(ticked.undo).not.toBeNull();
+  });
+  it('UNDO zurück in den Führungsmodus beginnt den Schritt neu mit reading (#13)', () => {
+    const r = run(guided(3, 'working', 11_000), voice('NEXT', undefined, 10_000), voice('UNDO', undefined, 12_000));
+    expect(r.mode).toMatchObject({ kind: 'guided', step: 3, phase: 'reading' });
+    expect((r.mode as { until: number }).until).toBeGreaterThan(13_000);
+  });
+});
+
+group('3.5 Führungsmodus-Uhr', () => {
+  it('reading → working → proposing, danach nie weiter (kein Zeitlimit ohne Ausweg)', () => {
+    let s = guided(2, 'reading', 0);
+    for (let t = 1; t < 10; t++) s = reduce(s, { type: 'TICK', at: t * 1e9 });
+    expect(d(s)).toBe('guided(2,proposing)');
+    expect(s.say?.text).toBe('Bereit für Schritt 3?');
+  });
+  it('letzter Schritt fragt «fertig?»', () => {
+    const s = run(guided(STEP_COUNT, 'working', 0), { type: 'TICK', at: 1 });
+    expect(s.say?.text).toBe('Bist du mit dem letzten Schritt fertig?');
+  });
+  it('TICK vor Ablauf und ausserhalb guided ändert nichts', () => {
+    const s = guided(2, 'working', 1000);
+    expect(run(s, { type: 'TICK', at: 999 })).toBe(s);
+    for (const x of [self(2), run(guided(2, 'working', 1), inp('PAUSE'))]) expect(run(x, { type: 'TICK', at: 9e12 })).toBe(x);
+  });
+});
+
+group('3.6 hints()', () => {
+  it('liefert 3–4 Äusserungen pro Zustand', () => {
+    for (const s of ALL) {
+      const h = hints(s, 0);
+      expect(h.length, describe(s.mode)).toBeGreaterThanOrEqual(3);
+      expect(h.length, describe(s.mode)).toBeLessThanOrEqual(4);
+    }
+    expect(hints(proposing(2), 0)).toEqual(['ja', 'noch nicht', 'selbst steuern']);
+  });
+  it('bietet «nein, zurück» nur bei offenem Rückgängig-Fenster', () => {
+    const r = run(self(3), voice('NEXT', undefined, 10_000));
+    expect(hints(r, 11_500)[0]).toBe('nein, zurück');
+    expect(hints(r, r.undo!.until)[0]).toBe('weiter');
+  });
+});
+
+group('Daten und RESET', () => {
+  it('Rezept: ≥ 7 Schritte, Kokosmilch und Currypaste, Fallback-IDs existieren', () => {
+    expect(STEP_COUNT).toBeGreaterThanOrEqual(7);
+    const ids = RECIPE.ingredients.map((i) => i.id);
+    expect(ids).toEqual(expect.arrayContaining(['kokosmilch', 'currypaste', ...RECIPE.clarifyFallback]));
+    for (const st of RECIPE.steps) for (const id of st.ingredients) expect(ids).toContain(id);
+  });
+  it('RESET → Anfangszustand, auch mit pending', () => {
+    const s = run(self(5), { type: 'HEAR', intent: 'NEXT', at: 1, delayMs: 1000 });
+    expect(run(s, { type: 'RESET', at: 2 })).toEqual(initialState());
+  });
+});
+
+group('Review-Ergänzungen: weitere Zellen von 3.4', () => {
+  it('UNDO in start/paused/cancelled: «–»', () => {
+    for (const s of [initialState(), paused(self(3)), cancelled(3)]) unchanged(s, inp('UNDO'));
+  });
+  it('UNDO bei geschlossenem Fenster in Rückfragen: Frage', () => {
+    asks(confirmAt(self(3)), inp('UNDO'), CONFIRM_Q);
+    const c = clarifyAt(self(6));
+    asks(c, inp('UNDO'), (c.mode as { question: string }).question);
+  });
+  it('NO in start/paused/cancelled/finished ohne Fenster: «–»; finished mit Fenster = UNDO', () => {
+    for (const s of [initialState(), paused(self(3)), cancelled(3), finished]) unchanged(s, inp('NO'));
+    const f = run(self(STEP_COUNT), voice('NEXT', undefined, 10_000));
+    expect(d(run(f, inp('NO', undefined, 12_000)))).toBe(`self(${STEP_COUNT})`);
+  });
+  it('YES in paused/cancelled: «–»', () => {
+    for (const s of [paused(self(3)), cancelled(3)]) unchanged(s, inp('YES'));
+  });
+  it('GUIDE_ON in finished/cancelled; GUIDE_OFF in start/finished/cancelled: «–»; GUIDE_OFF in confirmCancel: Frage', () => {
+    for (const s of [finished, cancelled(3)]) unchanged(s, inp('GUIDE_ON'));
+    for (const s of [initialState(), finished, cancelled(3)]) unchanged(s, inp('GUIDE_OFF'));
+    asks(confirmAt(guided(3, 'working', 9e12)), inp('GUIDE_OFF'), CONFIRM_Q);
+  });
+  it('NOT_YET in paused/finished/cancelled: «–», in confirmCancel: Frage', () => {
+    for (const s of [paused(self(3)), finished, cancelled(3)]) unchanged(s, inp('NOT_YET'));
+    asks(confirmAt(self(3)), inp('NOT_YET'), CONFIRM_Q);
+  });
+  it('GOTO ungültig in allen Zuständen: «–» bzw. Frage', () => {
+    for (const s of [guided(2, 'working', 9e12), proposing(2), paused(self(2)), finished, cancelled(2)]) unchanged(s, inp('GOTO', 99));
+    asks(confirmAt(self(2)), inp('GOTO', 99), CONFIRM_Q);
+    expect(run(self(2), inp('GOTO')).feedback?.text).not.toContain('undefined');
+  });
+  it('BACK bei Schritt 1 im Führungsmodus: «–»', () => {
+    unchanged(guided(1, 'working', 9e12), inp('BACK'));
+    unchanged(proposing(1), inp('BACK'));
+  });
+  it('GOTO auf den aktuellen Schritt: self bleibt (Fenster bleibt offen), guided beginnt reading neu', () => {
+    const r = run(self(3), voice('NEXT', undefined, 10_000));
+    const same = run(r, inp('GOTO', 4, 11_500));
+    expect(same.mode).toBe(r.mode);
+    expect(same.undo).not.toBeNull();
+    expect(d(run(guided(4, 'working', 9e12), inp('GOTO', 4)))).toBe('guided(4,reading)');
+  });
+  it('CANCEL und QUANTITY in clarify aus dem Führungsmodus verschieben die Uhr', () => {
+    const s = guided(6, 'working', 50_000);
+    expect(untilOf(run(s, inp('QUANTITY_AMBIGUOUS', undefined, 10_000), inp('CANCEL', undefined, 12_000)))).toBe(52_000);
+    expect(untilOf(run(s, inp('QUANTITY_AMBIGUOUS', undefined, 10_000), inp('QUANTITY', 'zwiebel', 15_000)))).toBe(55_000);
+  });
+  it('NEXT in paused mit Führungsmodus: zurück mit Restzeit', () => {
+    const r = run(guided(2, 'working', 50_000), inp('PAUSE', undefined, 10_000), inp('NEXT', undefined, 30_000));
+    expect(r.mode).toEqual({ kind: 'guided', step: 2, phase: 'working', until: 70_000 });
+  });
+});
+
+group('Review-Ergänzungen: pending, Uhr, Fenster, hints', () => {
+  it('UNKNOWN über HEAR/PROCESS: «verarbeite …», dann Fehler, Zähler zählt', () => {
+    const h = run(self(3), { type: 'HEAR', intent: 'UNKNOWN', at: 1, delayMs: 1000 });
+    expect(h.feedback?.text).toBe('verarbeite …');
+    const r = run(h, { type: 'PROCESS', at: 1001 });
+    expect(r.feedback?.kind).toBe('error');
+    expect(r.unknownStreak).toBe(1);
+    expect(run(r, voice('UNKNOWN')).feedback?.kind).toBe('hint');
+  });
+  it('PROCESS mit abgelehntem Intent: pending leer, Zähler 0, Meldung info', () => {
+    const r = run({ ...self(1), unknownStreak: 1 }, voice('BACK'));
+    expect(r.pending).toBeNull();
+    expect(r.unknownStreak).toBe(0);
+    expect(r.feedback?.kind).toBe('info');
+  });
+  it('exakte Uhrzeiten: reading = Textlänge × READ_MS_PER_CHAR, working = Dauer × TIME_FACTOR', () => {
+    const g = run(self(3), inp('GUIDE_ON', undefined, 10_000));
+    expect(untilOf(g)).toBe(10_000 + stepSpeech(3).length * READ_MS_PER_CHAR);
+    const w = run(g, { type: 'TICK', at: 20_000 });
+    expect(untilOf(w)).toBe(20_000 + RECIPE.steps[2].durationSec * 1000 * TIME_FACTOR);
+    expect(untilOf(run(self(3), inp('NEXT', undefined, 5), inp('GUIDE_ON', undefined, 7)))).toBe(7 + stepSpeech(4).length * READ_MS_PER_CHAR);
+  });
+  it('#14 auch für NO-als-UNDO mit spätem Klick', () => {
+    const r = run(self(3), voice('NEXT', undefined, 10_000));
+    const late = r.undo!.until - 50;
+    expect(d(run(r, { type: 'HEAR', intent: 'NO', at: late, delayMs: 3000 }, { type: 'PROCESS', at: late + 3000 }))).toBe('self(3)');
+  });
+  it('proposing mit offenem Fenster: UNDO = zurück, NO = Noch nicht (Vorrang c vor d)', () => {
+    const r = run(guided(2, 'working', 9e12), voice('NEXT', undefined, 10_000));
+    const p = { ...r, mode: { kind: 'guided' as const, step: 3, phase: 'proposing' as const, until: null } };
+    expect(d(run(p, inp('UNDO', undefined, 12_000)))).toBe('guided(2,reading)');
+    expect(d(run(p, inp('NO', undefined, 12_000)))).toBe('guided(3,working)');
+  });
+  it('Fenster bleibt bei UNKNOWN und Ablehnungen offen, schliesst bei GUIDE_ON/GUIDE_OFF', () => {
+    const r = run(self(3), voice('NEXT', undefined, 10_000));
+    expect(run(r, inp('UNKNOWN', undefined, 11_200)).undo).not.toBeNull();
+    expect(run(r, inp('START', undefined, 11_200)).undo).not.toBeNull();
+    expect(run(r, inp('GUIDE_ON', undefined, 11_200)).undo).toBeNull();
+    const g = run(guided(3, 'working', 9e12), voice('NEXT', undefined, 10_000));
+    expect(run(g, inp('GUIDE_OFF', undefined, 11_200)).undo).toBeNull();
+  });
+  it('Fenster öffnet nach Sprach-BACK und Sprach-GOTO; nicht nach Touch-YES, Sprach-RESUME, Wiedereinstieg', () => {
+    expect(run(self(3), voice('BACK')).undo).not.toBeNull();
+    expect(run(self(3), voice('GOTO', 6)).undo).not.toBeNull();
+    expect(run(proposing(3), inp('YES')).undo).toBeNull();
+    expect(run(paused(self(3)), voice('RESUME')).undo).toBeNull();
+    expect(run(cancelled(3), voice('START')).undo).toBeNull();
+  });
+  it('hints(): Inhalt je Zustand (Plan 3.6)', () => {
+    expect(hints(initialState(), 0)).toEqual(['start', 'führ mich', 'wie viel Kokosmilch?']);
+    expect(hints(self(3), 0)).toEqual(['weiter', 'zurück', 'wiederholen', 'führ mich']);
+    expect(hints(guided(3, 'working', 9e12), 0)).toEqual(['weiter', 'wiederholen', 'pause', 'selbst steuern']);
+    expect(hints(clarifyAt(self(6)), 0)).toEqual(['Kokosmilch', 'Zwiebel', 'rote Peperoni', 'nein']);
+    expect(hints(paused(self(3)), 0)).toEqual(['fortsetzen', 'wiederholen', 'wie viel …?', 'beenden']);
+    expect(hints(confirmAt(self(3)), 0)).toEqual(['ja', 'nein', 'wiederholen']);
+    expect(hints(finished, 0)).toEqual(['start', 'wie viel …?', 'wie viel davon?']);
+    expect(hints(cancelled(3), 0)).toEqual(['start', 'fortsetzen', 'wie viel …?']);
+    const g = run(guided(3, 'working', 9e12), voice('NEXT', undefined, 10_000));
+    expect(hints(g, 11_500)[0]).toBe('nein, zurück');
+  });
+  it('UNKNOWN-Fehlertext nutzt die Hinweise des Zustands', () => {
+    expect(run(paused(self(3)), inp('UNKNOWN')).feedback?.text).toContain('«fortsetzen» oder «wiederholen»');
+    expect(run(initialState(), inp('UNKNOWN')).feedback?.text).toContain('«start» oder «führ mich»');
   });
 });

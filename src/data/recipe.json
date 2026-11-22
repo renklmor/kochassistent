@@ -2,24 +2,122 @@
   "_hinweis": "Beispiel – vom Team durch das Rezept aus dem Dialogskript ersetzen",
   "title": "Rotes Curry",
   "servings": 4,
+  "clarifyFallback": [
+    "kokosmilch",
+    "currypaste",
+    "oel"
+  ],
   "ingredients": [
-    { "id": "kokosmilch", "name": "Kokosmilch", "amount": 400, "unit": "ml" },
-    { "id": "currypaste", "name": "rote Currypaste", "amount": 2, "unit": "Esslöffel" },
-    { "id": "poulet", "name": "Pouletbrust", "amount": 400, "unit": "g" },
-    { "id": "peperoni", "name": "rote Peperoni", "amount": 1, "unit": "Stück" },
-    { "id": "zwiebel", "name": "Zwiebel", "amount": 1, "unit": "Stück" },
-    { "id": "oel", "name": "Rapsöl", "amount": 1, "unit": "Esslöffel" },
-    { "id": "fischsauce", "name": "Fischsauce", "amount": 1, "unit": "Esslöffel" },
-    { "id": "reis", "name": "Jasminreis", "amount": 300, "unit": "g" },
-    { "id": "basilikum", "name": "Thai-Basilikum", "amount": 1, "unit": "Handvoll" }
+    {
+      "id": "kokosmilch",
+      "name": "Kokosmilch",
+      "amount": 400,
+      "unit": "ml"
+    },
+    {
+      "id": "currypaste",
+      "name": "rote Currypaste",
+      "amount": 2,
+      "unit": "Esslöffel"
+    },
+    {
+      "id": "poulet",
+      "name": "Pouletbrust",
+      "amount": 400,
+      "unit": "g"
+    },
+    {
+      "id": "peperoni",
+      "name": "rote Peperoni",
+      "amount": 1,
+      "unit": "Stück"
+    },
+    {
+      "id": "zwiebel",
+      "name": "Zwiebel",
+      "amount": 1,
+      "unit": "Stück"
+    },
+    {
+      "id": "oel",
+      "name": "Rapsöl",
+      "amount": 1,
+      "unit": "Esslöffel"
+    },
+    {
+      "id": "fischsauce",
+      "name": "Fischsauce",
+      "amount": 1,
+      "unit": "Esslöffel"
+    },
+    {
+      "id": "reis",
+      "name": "Jasminreis",
+      "amount": 300,
+      "unit": "g"
+    },
+    {
+      "id": "basilikum",
+      "name": "Thai-Basilikum",
+      "amount": 1,
+      "unit": "Handvoll"
+    }
   ],
   "steps": [
-    { "text": "Reis gründlich waschen und nach Packungsangabe kochen.", "durationSec": 120, "ingredients": ["reis"] },
-    { "text": "Zwiebel in feine Streifen, Peperoni in Würfel schneiden.", "durationSec": 180, "ingredients": ["zwiebel", "peperoni"] },
-    { "text": "Pouletbrust in mundgerechte Stücke schneiden.", "durationSec": 150, "ingredients": ["poulet"] },
-    { "text": "Öl im Wok erhitzen und die Currypaste darin eine Minute anrösten.", "durationSec": 60, "ingredients": ["oel", "currypaste"] },
-    { "text": "Poulet dazugeben und rundum anbraten, bis es nicht mehr rosa ist.", "durationSec": 240, "ingredients": ["poulet"] },
-    { "text": "Kokosmilch angiessen, Zwiebel und Peperoni dazugeben und zehn Minuten köcheln lassen.", "durationSec": 600, "ingredients": ["kokosmilch", "zwiebel", "peperoni"] },
-    { "text": "Mit Fischsauce abschmecken, Basilikum darüberstreuen und mit dem Reis servieren.", "durationSec": 60, "ingredients": ["fischsauce", "basilikum", "reis"] }
+    {
+      "text": "Reis gründlich waschen und nach Packungsangabe kochen.",
+      "durationSec": 120,
+      "ingredients": [
+        "reis"
+      ]
+    },
+    {
+      "text": "Zwiebel in feine Streifen, Peperoni in Würfel schneiden.",
+      "durationSec": 180,
+      "ingredients": [
+        "zwiebel",
+        "peperoni"
+      ]
+    },
+    {
+      "text": "Pouletbrust in mundgerechte Stücke schneiden.",
+      "durationSec": 150,
+      "ingredients": [
+        "poulet"
+      ]
+    },
+    {
+      "text": "Öl im Wok erhitzen und die Currypaste darin eine Minute anrösten.",
+      "durationSec": 60,
+      "ingredients": [
+        "oel",
+        "currypaste"
+      ]
+    },
+    {
+      "text": "Poulet dazugeben und rundum anbraten, bis es nicht mehr rosa ist.",
+      "durationSec": 240,
+      "ingredients": [
+        "poulet"
+      ]
+    },
+    {
+      "text": "Kokosmilch angiessen, Zwiebel und Peperoni dazugeben und zehn Minuten köcheln lassen.",
+      "durationSec": 600,
+      "ingredients": [
+        "kokosmilch",
+        "zwiebel",
+        "peperoni"
+      ]
+    },
+    {
+      "text": "Mit Fischsauce abschmecken, Basilikum darüberstreuen und mit dem Reis servieren.",
+      "durationSec": 60,
+      "ingredients": [
+        "fischsauce",
+        "basilikum",
+        "reis"
+      ]
+    }
   ]
 }

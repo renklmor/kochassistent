@@ -191,6 +191,7 @@ reading-Dauer = Länge des Vorlesetexts × `READ_MS_PER_CHAR` (Schätzung, im RE
 | self | ‹weiter› · ‹zurück› · ‹wiederholen› · ‹führ mich› |
 | self, Rückgängig offen | ‹nein, zurück› · ‹weiter› · ‹wiederholen› |
 | guided reading/working | ‹weiter› · ‹wiederholen› · ‹pause› · ‹selbst steuern› |
+| guided reading/working, Rückgängig offen | ‹nein, zurück› · ‹weiter› · ‹wiederholen› · ‹selbst steuern› |
 | guided proposing | ‹ja› · ‹noch nicht› · ‹selbst steuern› |
 | clarify | ‹Kokosmilch› · ‹rote Currypaste› · … · ‹nein› (die Optionen) |
 | paused | ‹fortsetzen› · ‹wiederholen› · ‹wie viel …?› · ‹beenden› |
@@ -254,6 +255,10 @@ Nach der Plan-Prüfung ergänzt (Befunde der Prüfung):
 20. **RESET** setzt auch alle Störungen zurück.
 21. **Touch/Tastatur senden nie UNKNOWN** (es gibt keinen Button dafür); YES/NO/UNDO/QUANTITY sind
     über Dialog-, Rückgängig- und Zutaten-Buttons möglich.
+23. **GOTO auf den aktuellen Schritt in Selbststeuerung** ändert nichts (Rückgängig-Fenster bleibt
+    offen); im Führungsmodus beginnt der Schritt neu mit reading (Code-Review Reducer).
+24. **«So kannst du fragen» im Führungsmodus (reading/working) mit offenem Rückgängig-Fenster**
+    beginnt mit ‹nein, zurück›, wie in der Selbststeuerung (Code-Review Reducer).
 22. **Zutaten-Einträge sind Buttons** (QUANTITY per Touch/Tastatur) – sonst wäre T2 ohne Sprache nicht
     erfüllbar.
 
