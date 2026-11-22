@@ -15,3 +15,8 @@ else root.render(
     <a href="/wizard">Wizard-Steuerpult</a>
   </main>,
 );
+
+// Service Worker nur im Build (npm start); braucht HTTPS oder localhost.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch((e) => console.warn('Service Worker nicht registriert:', e));
+}

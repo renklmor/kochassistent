@@ -1,0 +1,19 @@
+{
+  "name": "Kochassistent",
+  "short_name": "Kochassistent",
+  "description": "Rezept per Sprache und Touch bedienen (Prototyp ZHAW NUI)",
+  "lang": "de-CH",
+  "start_url": "/tablet",
+  "scope": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#faf7f2",
+  "theme_color": "#1f2a1f",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
