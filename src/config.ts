@@ -1,0 +1,8 @@
+// Zeiten für den Prototyp. Nach dem Pilottest hier anpassen.
+export const ACK_MS = 3000;            // Quittung «Verstanden: …» sichtbar
+export const UNDO_MS = 5000;           // Rückgängig-Fenster nach Schrittwechsel per Sprache
+export const HINT_MS = 6000;           // Touch-Hinweis nach 2× «Nicht verstanden» sichtbar
+export const GUIDE_WAIT_MS = 20000;    // Führungsmodus: nach «Noch nicht» erneut fragen
+export const TIME_FACTOR = 0.1;        // Verkürzung der Schrittdauer im Test (1 = echte Dauer)
+export const READ_MS_PER_CHAR = 65;    // geschätzte Vorlesedauer pro Zeichen (Phase «reading»)
+export const NOISE_INPUTS = 2;         // Lärm-Modus: so viele Spracheingaben werden zu UNKNOWN
