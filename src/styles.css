@@ -96,3 +96,29 @@ button.big { font-size: 1.6rem; padding: 18px 40px; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   button:active { transform: none; }
 }
+
+/* ---------- Wizard (Laptop) ---------- */
+.wizard { display: grid; grid-template-columns: minmax(320px, 1fr) 2fr; grid-template-areas: "mirror controls" "session controls" "session disturb" "keys keys"; align-items: start; gap: 12px; padding: 12px; font-size: 1rem; }
+.wizard .controls { grid-area: controls; } .wizard .session { grid-area: session; } .wizard .disturb { grid-area: disturb; }
+.wizard .panel { background: var(--card); border: 2px solid var(--line); border-radius: 12px; padding: 12px 16px; }
+.wizard .panel h2 { font-size: 1.2rem; }
+.wizard .panel p { margin: .3em 0; }
+.wizard .mirror { grid-area: mirror; }
+.wizard .state { font: 700 1.3rem ui-monospace, monospace; }
+.wizard .fresh { font-weight: 700; color: var(--blue-fg); }
+.wizard .stale { color: var(--muted); }
+.wizard .suggest { margin-top: 12px; padding: 8px; background: var(--green-bg); border-radius: 8px; }
+.wizard .intents { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.wizard .intents button { min-height: 72px; font-size: 1.15rem; }
+.wizard button.irrelevant { opacity: .55; }
+.wizard button.current { border: 3px solid var(--fg); }
+.wizard button.unknown { width: 100%; margin-top: 10px; min-height: 72px; font-size: 1.4rem; background: var(--amber-bg); color: var(--amber-fg); border: 3px solid var(--amber-fg); }
+.wizard button.active { background: var(--amber-bg); color: var(--amber-fg); border: 3px solid var(--amber-fg); font-weight: 700; }
+.wizard h3 { margin: 12px 0 6px; font-size: 1rem; }
+.wizard .row { gap: 8px; }
+.wizard .center { align-items: center; margin-top: 8px; }
+.wizard .tasks { margin-top: 8px; display: grid; grid-template-columns: repeat(3, 1fr); }
+.wizard .session button, .wizard .disturb button, .wizard .button { min-height: 48px; padding: 6px 12px; }
+.wizard .keys { grid-area: keys; border-radius: 12px; }
+.wizard .button { display: inline-flex; align-items: center; min-height: 64px; padding: 0 18px; border: 2px solid var(--line); border-radius: 14px; color: var(--fg); text-decoration: none; font-weight: 650; }
+.wizard select { font: inherit; padding: 8px; min-height: 44px; }
