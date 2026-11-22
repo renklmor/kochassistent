@@ -1,0 +1,17 @@
+import { createRoot } from 'react-dom/client';
+import { Tablet } from './tablet/Tablet.tsx';
+import { Wizard } from './wizard/Wizard.tsx';
+import './styles.css';
+
+const page = location.pathname.replace(/\/$/, '');
+const root = createRoot(document.getElementById('root')!);
+
+if (page === '/tablet') root.render(<Tablet />);
+else if (page === '/wizard') root.render(<Wizard />);
+else root.render(
+  <main className="chooser">
+    <h1>Kochassistent</h1>
+    <a href="/tablet">Tablet-Ansicht</a>
+    <a href="/wizard">Wizard-Steuerpult</a>
+  </main>,
+);
