@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { Tablet } from './tablet/Tablet.tsx';
 import { Wizard } from './wizard/Wizard.tsx';
+import { Mockup } from './tablet/Mockup.tsx';
 import './styles.css';
 
 const page = location.pathname.replace(/\/$/, '');
@@ -8,6 +9,7 @@ const root = createRoot(document.getElementById('root')!);
 
 if (page === '/tablet') root.render(<Tablet />);
 else if (page === '/wizard') root.render(<Wizard />);
+else if (page === '/mockup' && import.meta.env.DEV) root.render(<Mockup />);
 else root.render(
   <main className="chooser">
     <h1>Kochassistent</h1>

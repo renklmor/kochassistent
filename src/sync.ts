@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Intent, State } from './logic/machine.ts';
 
-export type Source = 'wizard-voice' | 'auto-voice' | 'touch' | 'keyboard';
-export type Meta = { participant: string; task: string; injectArmed: boolean; noiseLeft: number; processing: boolean; autoMode: boolean };
+export type Source = 'wizard-voice' | 'touch' | 'keyboard';
+export type Meta = { participant: string; task: string; injectArmed: boolean; noiseLeft: number; slowNext: boolean };
 export type Synced = { state: State; meta: Meta; logCount: number; offset: number };
-export type Send = (msg: { type: 'intent'; intent: Intent; arg?: string | number; source: Source } | { type: 'control'; action: string; value?: unknown }) => void;
+export type Send = (msg:
+  | { type: 'input'; intent: Intent; arg?: string | number; source: Source }
+  | { type: 'control'; action: 'reset' | 'participant' | 'task' | 'inject' | 'noise' | 'slow' | 'note'; value?: string }) => void;
 
 // Server-Adresse: Standard = derselbe Host wie die Seite. Überschreiben mit ?server=host:port
-// (wird gespeichert, z. B. für eine spätere Capacitor-App ohne eigenen Host).
+// (wird gespeichert, z. B. für eine spätere native App ohne eigenen Host).
 function wsUrl(): string {
   let server: string | null = new URLSearchParams(location.search).get('server');
   try {
@@ -31,7 +33,7 @@ export function useSync() {
       const s = new WebSocket(wsUrl());
       ws.current = s;
       s.onopen = () => setConnected(true);
-      // offset: Uhrdifferenz Server ↔ Gerät, damit Countdowns auf dem iPad stimmen
+      // offset: Uhrdifferenz Server ↔ Gerät, damit Countdowns auf dem Tablet stimmen
       s.onmessage = (m) => { const d = JSON.parse(m.data); setData({ state: d.state, meta: d.meta, logCount: d.logCount, offset: d.now - Date.now() }); };
       s.onclose = () => { setConnected(false); if (!stopped) retry = setTimeout(connect, 1000); };
     };
