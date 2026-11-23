@@ -2,13 +2,29 @@
 
 Was automatisch geprüft ist und was ihr selbst prüfen müsst. Details zu allem: `README.md`.
 
-**Automatisch geprüft (Stand v2):**
-- 103 Tests grün (Reducer, Server, Rezeptdaten) (`npm test`)
-- Build fehlerfrei
-- Testaufgaben T1–T6 je per Sprache (Wizard), nur Touch und nur Tastatur, im Chrome ohne Fenster: 18/18 Durchläufe bestanden (`npm run e2e`)
-- PWA im Laptop-Chrome installierbar
+## Stand 23.11.2026
 
-**Nicht automatisch prüfbar:** alles unten.
+**Erledigt:**
+- [x] Prototyp v2: Tablet, Wizard, Server, Logging, PWA, README, Installationshilfe
+- [x] Mikrofon-Modus für die Mac-Demo (echte Spracherkennung in Chrome, Wizard als Rückfall)
+- [x] Repository auf github.zhaw.ch (`renklmor/kochassistent`), Michael (`biggemic`) hat Schreibzugriff
+- [x] Laufen auf Moritz' Mac: `npm start`, Tablet- und Wizard-Ansicht erreichbar
+
+**Automatisch geprüft:**
+- [x] 140 Tests grün (`npm test`): Reducer, Schlüsselwörter fürs Mikrofon, Server, Rezeptdaten
+- [x] Build fehlerfrei
+- [x] Testaufgaben T1–T6 je per Sprache (Wizard), nur Touch und nur Tastatur, im Chrome ohne
+      Fenster: 18/18 Durchläufe bestanden (`npm run e2e`)
+- [x] Mikrofon-Modus mit simulierter Erkennung: Befehl → Schrittwechsel, App hört sich während
+      der eigenen Sprachausgabe nicht selbst
+- [x] PWA im Laptop-Chrome installierbar
+
+**Als Nächstes (vor der Demo am Mittwoch):**
+1. Alle: Installationshilfe im README durchspielen (Abschnitt 1 unten)
+2. Mikrofon-Demo mit echter Stimme im Vorführraum proben (Abschnitt 3b)
+3. Rezept aus dem Dialogskript eintragen (Abschnitt 2), sonst zeigt die Demo das Beispiel «Rotes Curry»
+
+**Nicht automatisch prüfbar:** alles unten. Erledigtes mit `[x]` abhaken und pushen.
 
 ---
 
