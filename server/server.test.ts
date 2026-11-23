@@ -182,6 +182,9 @@ describe('Server', () => {
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]); // BOM für Excel
     expect((await csv()).startsWith('time,participant,task,event,source,requested,intent,arg,before,after,injected,noiseMode,delayMs,note')).toBe(true);
     const r = (await rows()).at(-1)!;
+    const task = (await rows()).find((x) => x.requested === 'TASK_START');
+    expect(task).toMatchObject({ task: 'T1', note: '' }); // Aufgabe nicht als Notiz verschluckt
+    expect(last.meta.task).toBe('T1');
     expect(r).toMatchObject({ participant: 'P3', task: 'T1', event: 'input', source: 'touch', note: "'=sagte «nächste»" });
     const files = fs.readdirSync(logDir).filter((f) => f.startsWith('P3_'));
     expect(files.length).toBe(1);

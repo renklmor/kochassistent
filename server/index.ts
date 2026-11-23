@@ -129,6 +129,7 @@ function control(action: string, v: string) {
     case 'task':
       if (v && !/^T[1-6]$/.test(v)) return false;
       if (v) { meta.task = v; ctl('TASK_START'); } else { ctl('TASK_END'); meta.task = ''; } // beide Zeilen tragen die Aufgabe
+      break;
     case 'note': {
       const text = v.trim();
       if (!text || text.length > 500) return false;
