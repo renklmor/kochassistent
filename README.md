@@ -29,7 +29,7 @@ Du brauchst nichts ausser einem Laptop mit Internet. Dauer: ca. 10 Minuten.
 **2. Code holen** – eine der beiden Varianten:
 - *Mit Git:* Einladung zum Repository annehmen, dann
   ```bash
-  git clone REPO_URL.git
+  git clone https://github.zhaw.ch/renklmor/kochassistent.git
   cd kochassistent
   ```
   - Mac: Fragt das System nach den «Command Line Tools», auf «Installieren» klicken und danach
