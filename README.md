@@ -2,12 +2,12 @@
 
 Sprachbasierte, berührungsfreie Rezeptbedienung. Die Spracherkennung spielt ein Teammitglied
 (Wizard-of-Oz). Tablet und Wizard sind über einen kleinen Node-Server auf dem Laptop live
-synchronisiert. Kein Login, keine Datenbank, keine Cloud.
+synchronisiert. Kein Login, keine Datenbank, keine Cloud, keine echte Spracherkennung.
 
 | Ansicht | Gerät | URL |
 |---|---|---|
-| `/tablet` | iPad quer (Testperson) | `https://<laptop-ip>:5173/tablet` |
-| `/wizard` | Laptop (für die Testperson nicht sichtbar) | `https://localhost:5173/wizard` |
+| `/tablet` | iPad quer (Testperson) | `http(s)://<laptop-ip>:5173/tablet` |
+| `/wizard` | Laptop (für die Testperson nicht sichtbar) | `http(s)://localhost:5173/wizard` |
 
 ---
 
@@ -18,8 +18,9 @@ Voraussetzung: Node.js ≥ 22.18 (der Server läuft direkt als TypeScript, ohne 
 ```bash
 npm install && npm start     # Testbetrieb: baut die App und startet den Server
 npm run dev                  # Entwicklung mit Hot-Reload (ohne Service Worker)
-npm test                     # Reducer- und Schlüsselwort-Tests (Vitest)
+npm test                     # Reducer- und Server-Tests (Vitest)
 npm run build                # Typprüfung + Build
+npm run e2e -- http://localhost:5173   # T1–T6 × Sprache/Touch/Tastatur im headless Chrome (Server muss laufen)
 ```
 
 Beim Start gibt der Server die fertigen Adressen aus, inklusive Laptop-IP:
@@ -33,10 +34,14 @@ Kochassistent läuft (Testbetrieb, HTTPS)
 Laptop-IP von Hand finden: macOS `ipconfig getifaddr en0`, Windows `ipconfig` (IPv4-Adresse).
 Anderer Port: `PORT=8080 npm start`.
 
+**Empfohlen: Handy-Hotspot.** Laptop und Tablet ins WLAN des Hotspots, dann die vom Server
+ausgegebene Tablet-Adresse öffnen (im iPhone-Hotspot meist `172.20.10.x`). Die IP ändert sich mit
+jedem Netz – nach einem Wechsel die neue Adresse aus der Server-Ausgabe nehmen.
+
 ### HTTPS einrichten (einmalig, nötig fürs iPad)
 
-Ohne HTTPS funktioniert der Test, aber auf dem iPad fallen **Service Worker (PWA-Cache),
-Wake Lock und Web Speech** weg. Der Server nutzt automatisch HTTPS, sobald `certs/cert.pem`
+Ohne HTTPS funktioniert der Test (Standard), aber auf dem iPad fallen **Service Worker
+(PWA-Cache) und Wake Lock** weg. Der Server nutzt automatisch HTTPS, sobald `certs/cert.pem`
 und `certs/key.pem` existieren.
 
 ```bash
@@ -74,12 +79,13 @@ direkt auflöst.
 
 Alles Inhaltliche steht in `src/data/recipe.json` (aktuell ein **Beispiel**, bitte durch das
 Rezept aus dem Dialogskript ersetzen). Jeder Schritt hat `text`, `durationSec` und
-`ingredients` (IDs aus der Zutatenliste). `npm test` prüft, dass Kokosmilch und Currypaste
+`ingredients` (IDs aus der Zutatenliste). `clarifyFallback` sind die Zutaten, die «Wie viel
+davon?» ausserhalb eines Schritts anbietet. `npm test` prüft, dass Kokosmilch und Currypaste
 vorhanden sind und es mindestens 7 Schritte gibt.
 
 ### Zeiten anpassen
 
-`src/config.ts`: Quittung (3 s), Rückgängig-Fenster (5 s), Touch-Hinweis (6 s), Wartezeit nach
+`src/config.ts`: Verarbeitungszeit einer Wizard-Eingabe (1 s, «langsam» 3 s), Quittung (3 s), Rückgängig-Fenster (5 s), Touch-Hinweis (6 s), Wartezeit nach
 «Noch nicht» (20 s), Verkürzungsfaktor der Schrittdauer (`TIME_FACTOR = 0.1`, also läuft ein
 10-Minuten-Schritt im Test 60 s), geschätzte Vorlesedauer pro Zeichen.
 
@@ -94,17 +100,28 @@ vorhanden sind und es mindestens 7 Schritte gibt.
 3. **Teilnehmer-ID** wählen (P0–P5). Damit beginnt eine neue Log-Datei `logs/P3_<Zeit>.json`.
 4. **Aufgabe markieren:** «▶ T1 starten». Ein Klick auf eine andere Aufgabe beendet die laufende
    automatisch, «■ T1 beenden» beendet sie ausdrücklich.
-5. **Äusserungen umsetzen:** Was die Testperson sagt, per Button oder Taste auslösen. Die Spiegelung
-   links zeigt den Tablet-Zustand und **«Sinnvoll jetzt»**. Buttons ohne Wirkung im aktuellen
-   Zustand sind abgeschwächt (aber klickbar). Bei Unverständlichem: **X / «Nicht verstanden»**.
-   Optional **H**, sobald die Person zu sprechen beginnt: Das Tablet zeigt «verarbeitet …» bis zur
-   nächsten Eingabe.
-6. **Störungen:**
-   - *Erkennungsfehler einspielen*: Das nächste «weiter» per Sprache wird zu «wiederholen».
-     Das Tablet quittiert «Verstanden: «wiederholen»», im Log steht `injected: true`.
-   - *Lärm-Modus*: Die nächsten 2 **Spracheingaben** werden zu «nicht verstanden». Touch und
-     Tastatur bleiben unbeeinflusst, damit T3 lösbar ist.
-   - *Küchenlärm*: spielt `public/noise.mp3` auf dem Laptop (Datei selbst ablegen).
+5. **Äusserungen umsetzen:** Was die Testperson sagt, per Button oder Taste auslösen. Das Tablet
+   zeigt sofort «Gehört: «weiter» – verarbeite …» und führt die Eingabe nach **1 s** aus (simulierte
+   Verarbeitung). Weitere Wizard-Klicks in dieser Zeit werden verworfen (Log: `dropped`); tippt die
+   Testperson in dieser Zeit, gewinnt der Touch (Log: `discarded`). Die Spiegelung links zeigt den
+   Tablet-Zustand, die laufende Verarbeitung und dieselbe Zeile «So kannst du fragen» wie das Tablet.
+   Buttons ohne Wirkung im aktuellen Zustand sind abgeschwächt (aber klickbar).
+   - Unverständliches: **X / «Nicht verstanden»**.
+   - «Wie viel davon?» ohne Zutat: **W** – das Tablet fragt nach, welche Zutat gemeint ist.
+   - **Notiz:** Äusserung ohne passende Regel? Unten links eine Notiz erfassen. Sie hängt am
+     letzten Log-Eintrag (während «verarbeitet» ist das Feld kurz gesperrt, damit sie am richtigen
+     Eintrag landet).
+6. **Störungen** (wirken nur auf Wizard-Eingaben, also «Sprache»; Touch und Tastatur bleiben
+   unbeeinflusst, damit jede Aufgabe lösbar bleibt):
+   - *Erkennungsfehler einspielen*: Das nächste «weiter» wird zu «wiederholen».
+     Das Tablet zeigt schon «Gehört: «wiederholen»», im Log steht `injected: true`.
+   - *Lärm-Modus*: Die nächsten 2 Eingaben werden zu «nicht verstanden».
+   - *Langsame Antwort*: Die nächste Eingabe braucht 3 s statt 1 s.
+   - *Küchenlärm*: spielt `public/noise.mp3` auf dem Laptop, mit Abspielen/Stopp und Lautstärke
+     (Datei selbst ablegen, z. B. eine lizenzfreie Küchenaufnahme).
+   - Eine Störung, deren Eingabe durch Touch verworfen wurde, bleibt scharf. Reset setzt alle zurück.
+
+   **Die Störungen testen die Interaktion; sie sagen nichts über echte Fehlerraten aus.**
 7. **Export:** «⬇ Log als CSV» lädt alle Ereignisse seit Serverstart (Excel-tauglich, UTF-8).
    Zusätzlich liegt jede Sitzung als JSON in `logs/`.
 
@@ -112,12 +129,23 @@ Testaufgaben im Überblick: T1 Schritt 1→4 mit eingespieltem Fehler und Korrek
 Kokosmilch/Currypaste · T3 Lärm-Modus → Touch-Hinweis → Touch-Weiter · T4 Pause und Fortsetzen
 · T5 Führ mich → bestätigen → Selbst steuern · T6 Beenden mit Nein/Ja.
 
+**Annahme:** Die Steuerung ist nicht technisch geschützt (kein Login). Wer im selben Netz die
+Wizard-Adresse kennt, kann steuern – deshalb im eigenen Hotspot testen.
+
 ### Log-Format
 
-Pro Ereignis: `time`, `participant`, `task`, `source` (`wizard-voice` / `auto-voice` / `touch` /
-`keyboard`, zusätzlich `system` für Zeitübergänge im Führungsmodus und `wizard` für
-Sitzungssteuerung), `requested` (was ausgelöst wurde), `intent` (was angewendet wurde, z. B.
-`UNKNOWN` im Lärm-Modus), `arg`, `before`, `after`, `injected`, `noiseMode`.
+Pro Ereignis: `time`, `participant`, `task`, `event`, `source`, `requested`, `intent`, `arg`,
+`before`, `after`, `injected`, `noiseMode`, `delayMs`, `note`.
+
+| Feld | Inhalt |
+|---|---|
+| `event` | `heard` (Wizard-Klick), `executed` (nach der Verarbeitung), `input` (Touch/Tastatur), `dropped` (Wizard-Klick während Verarbeitung), `discarded` (wartende Wizard-Eingabe durch Touch verworfen), `tick` (Führungsmodus), `control` (Sitzung, Störungen), `note` |
+| `source` | `wizard-voice` / `touch` / `keyboard`, dazu `system` (Führungsmodus-Uhr) und `wizard` (Steuerung) |
+| `requested` / `intent` | was ausgelöst wurde / was angewendet wurde (z. B. `NEXT` → `REPEAT` bei Erkennungsfehler, `UNKNOWN` bei Lärm) |
+| `before` / `after` | Zustand vorher/nachher, z. B. `self(3)`, `guided(4,proposing)` |
+| `delayMs` | Verarbeitungszeit (1000 / 3000) bei `heard` und `executed`, sonst 0 |
+| `note` | Freitext-Notiz des Wizards |
+
 Keine Audioaufnahmen, keine Namen. Enter auf einem fokussierten Button zählt als `keyboard`,
 nicht als `touch`.
 
@@ -127,12 +155,13 @@ nicht als `touch`.
 
 | Bereich | Status | Bemerkung |
 |---|---|---|
-| Spracherkennung | **simuliert** | Wizard löst Intents aus. Optionaler Auto-Modus: echte Erkennung (Web Speech API, `de-DE`, einfache Schlüsselwörter). Eingaben während der eigenen Sprachausgabe (und 1 s danach) werden ignoriert. Auf dem iPad nicht getestet. |
-| Erkennungsfehler, Lärm | **simuliert** | auf Knopfdruck im Wizard |
-| Mikrofon-Zustand «verarbeitet» | **simuliert** | Wizard-Taste H; «hört zu / spricht / pausiert» sind echt abgeleitet |
-| Sprachausgabe | **umgesetzt** | Browser-TTS (`speechSynthesis`), Stimme de-CH → de-DE. Jede Ausgabe steht auch als Untertitel da. |
+| Spracherkennung | **simuliert** | Wizard löst Intents aus. Keine echte Erkennung eingebaut (Schnittstelle `SpeechInput` bleibt für später). |
+| Erkennungsfehler, Lärm, langsame Antwort | **simuliert** | auf Knopfdruck im Wizard |
+| Verarbeitungszeit, «verarbeitet …» | **simuliert** | feste 1 s (bzw. 3 s) nach jedem Wizard-Klick; «hört zu / spricht / pausiert» sind aus dem Zustand abgeleitet |
+| Rückfrage «Welche Zutat?» | **simuliert** | Wizard entscheidet, dass die Äusserung mehrdeutig war (W) |
+| Sprachausgabe | **umgesetzt** | Browser-TTS (`speechSynthesis`), Stimme de-CH → de-DE. Jede Ausgabe steht auch als Text da (Untertitel, Quittung oder Schritttext). |
 | Touch, Tastatur | **umgesetzt** | gleichwertig zur Sprache |
-| Zustandsmaschine (Navigation, Mengen, Pause, Führungsmodus, Beenden, Rückgängig) | **umgesetzt** | reiner Reducer mit Unit-Tests |
+| Zustandsmaschine (Navigation, Mengen, Rückfrage, Pause, Führungsmodus, Beenden, Rückgängig) | **umgesetzt** | reiner Reducer mit Unit-Tests |
 | Vorlesedauer im Führungsmodus | **vereinfacht** | geschätzt (Zeichen × 65 ms), nicht an das tatsächliche Ende der TTS gekoppelt |
 | Schrittdauer | **verkürzt** | `TIME_FACTOR` in `src/config.ts` |
 | PWA / Offline | **umgesetzt (nur HTTPS)** | App-Hülle wird gecacht, ohne Laptop-Server ist die App aber nicht bedienbar |
@@ -160,11 +189,10 @@ nicht als `touch`.
 | Z | Zutatenliste ein/aus |
 | U | Rückgängig (5 s nach Schrittwechsel per Sprache) |
 | J / N | Ja / Nein (Beenden-Rückfrage, «Bereit für Schritt X?») |
-| Esc | Beenden (in der Rückfrage: Nein) |
-| S | Start / Wiedereinstieg |
+| Esc | Beenden (in einer Rückfrage: Nein) |
 | Tab, Enter | Buttons der Reihe nach fokussieren und auslösen (die Leertaste ist immer Pause/Fortsetzen) |
 
-Die Kürzel stehen auch unten auf dem Tablet-Bildschirm und auf jedem Button.
+Jeder Button zeigt seine Taste. Was man sagen kann, steht in der Zeile «So kannst du fragen».
 
 ### Wizard (Laptop)
 
@@ -177,9 +205,9 @@ Die Kürzel stehen auch unten auf dem Tablet-Bildschirm und auf jedem Button.
 | N | Noch nicht | C | Beenden |
 | J | Ja | K | Nein |
 | U | Nein, zurück (Rückgängig) | X | **Nicht verstanden** |
-| 1–9 | Geh zu Schritt n | H | Tablet zeigt «verarbeitet» |
+| W | Wie viel davon? (Rückfrage) | 1–9 | Geh zu Schritt n |
 
-Mengenabfragen über die Zutaten-Buttons. Kürzel sind inaktiv, solange ein Auswahlfeld fokussiert ist.
+Mengenabfragen über die Zutaten-Buttons. Kürzel sind inaktiv, solange das Notizfeld fokussiert ist.
 
 ---
 
@@ -223,9 +251,28 @@ stateDiagram-v2
     guided --> finished: NEXT / YES am letzten Schritt
     finished --> self: START
     cancelled --> self: START / RESUME
+
+    self --> clarify: QUANTITY_AMBIGUOUS
+    guided --> clarify: QUANTITY_AMBIGUOUS
+    paused --> clarify: QUANTITY_AMBIGUOUS
+    clarify --> self: Zutat / NO / CANCEL
+    clarify --> guided: Zutat / NO / CANCEL
+    clarify --> paused: Zutat / NO / CANCEL
 ```
 
-Lesehilfe: `self` = self(n), `guided` = guided(n, phase), `paused` / `confirmCancel` merken sich
+Unabhängig vom Modus gibt es die **Verarbeitung** (`pending`): Jede Wizard-Eingabe wartet 1 s
+(bzw. 3 s), bevor sie wie oben angewendet wird. Touch und Tastatur wirken sofort.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    idle --> processing: Wizard-Klick (heard)
+    processing --> idle: nach 1 s / 3 s (executed)
+    processing --> processing: weiterer Wizard-Klick (dropped)
+    processing --> idle: Touch/Tastatur (discarded, Touch wirkt)
+```
+
+Lesehilfe: `self` = self(n), `guided` = guided(n, phase), `paused` / `confirmCancel` / `clarify` merken sich
 den vorherigen Zustand (`resumeTo`) und kehren mit RESUME bzw. NO genau dorthin zurück,
 `cancelled` merkt sich den letzten Schritt.
 
@@ -236,7 +283,7 @@ Regeln, die im Diagramm nicht stehen:
 - Erkannte Befehle, die im Zustand nichts bewirken (z. B. BACK bei Schritt 1, GUIDE_ON im
   Führungsmodus), lassen den Zustand ebenfalls unverändert und werden mit einer Erklärung quittiert.
 - Nach einem **Schrittwechsel per Sprache** ist 5 s lang «Rückgängig» bzw. «Nein, zurück» möglich.
-- Pause und Beenden-Rückfrage frieren die Uhr des Führungsmodus ein. Danach läuft sie mit der
+- Pause, Rückfragen und Beenden-Rückfrage frieren die Uhr des Führungsmodus ein. Danach läuft sie mit der
   Restzeit weiter. Der Führungsmodus fragt nur und schaltet **nie selbst weiter**.
 
 ---
@@ -276,15 +323,21 @@ Nötige Schritte:
 ## Projektstruktur
 
 ```
+docs/plan/                 Auftrag v2 und Systemplan (Übergangstabelle = Spezifikation)
+src/main.tsx               Routen /tablet, /wizard (und /mockup nur im Dev-Modus)
+src/styles.css             alle Styles (Farben WCAG AA)
 src/logic/machine.ts       Zustandsmaschine (reiner Reducer) – von Tablet, Wizard und Server genutzt
 src/logic/machine.test.ts  Tests: jede Intent-Zeile, jede Regel, jeder Grenzfall
-src/logic/keywords.ts      Schlüsselwort → Intent (Auto-Modus) + Tests
 src/config.ts              alle Zeiten
 src/data/recipe.json       Rezept (Beispiel)
 src/sync.ts                WebSocket-Verbindung zum Server
-src/speech/                SpeechInput (WizardInput, WebSpeechInput), SpeechOutput (BrowserTTS)
-src/tablet/Tablet.tsx      Tablet-Ansicht
+src/speech/                Schnittstellen (types.ts), SpeechInput (WizardInput), SpeechOutput (BrowserTTS)
+src/tablet/Tablet.tsx      Tablet: Sync, Ton, Tasten, Wake Lock
+src/tablet/TabletView.tsx  Tablet-Darstellung (rein, Props → JSX)
+src/tablet/Mockup.tsx      feste Zustände für /mockup?s=1..6
 src/wizard/Wizard.tsx      Wizard-Steuerpult
-server/index.ts            HTTP(S) + WebSocket, Zustand, Störungen, Führungsmodus-Uhr, Log
+server/index.ts            HTTP(S) + WebSocket, Zustand, Verarbeitung, Störungen, Uhr, Log
+server/server.test.ts      startet den Server im Testbetrieb und prüft ihn per WebSocket
+scripts/e2e.mjs            End-to-End T1–T6 × Sprache/Touch/Tastatur (headless Chrome)
 public/                    Manifest, Service Worker, Icons (noise.mp3 selbst ablegen)
 ```

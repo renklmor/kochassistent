@@ -572,3 +572,14 @@ group('Review-Ergänzungen: pending, Uhr, Fenster, hints', () => {
     expect(run(initialState(), inp('UNKNOWN')).feedback?.text).toContain('«start» oder «führ mich»');
   });
 });
+
+// Prüft recipe.json beim Austausch des Rezepts (README «Rezept ersetzen»)
+group('Rezeptdaten', () => {
+  it('mindestens 7 Schritte, Kokosmilch und Currypaste vorhanden, alle Zutat-IDs gültig', () => {
+    expect(STEP_COUNT).toBeGreaterThanOrEqual(7);
+    const ids = RECIPE.ingredients.map((i) => i.id);
+    expect(ids).toEqual(expect.arrayContaining(['kokosmilch', 'currypaste']));
+    for (const s of RECIPE.steps) for (const id of s.ingredients) expect(ids).toContain(id);
+    for (const id of RECIPE.clarifyFallback) expect(ids).toContain(id);
+  });
+});
