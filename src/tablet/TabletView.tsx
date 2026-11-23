@@ -2,6 +2,7 @@
 import type { MouseEvent } from 'react';
 import { RECIPE, STEP_COUNT, stepOf, ingredient, hints, type Intent, type Mode, type State } from '../logic/machine.ts';
 import { ACK_MS, HINT_MS } from '../config.ts';
+import type { MicState } from '../speech/types.ts';
 
 export type InputSource = 'touch' | 'keyboard';
 export type Act = (intent: Intent, source: InputSource, arg?: string | number) => void;
@@ -56,10 +57,11 @@ function IngredientButtons({ ids, act, focusFirst }: { ids: string[]; act: Act; 
 
 export type ViewProps = {
   s: State; now: number; connected: boolean; speaking: boolean; wake: string;
+  mic?: MicState; heard?: string; // nur mit echtem Mikrofon
   showIngredients: boolean; toggleIngredients: () => void; act: Act;
 };
 
-export function TabletView({ s, now, connected, speaking, wake, showIngredients, toggleIngredients, act }: ViewProps) {
+export function TabletView({ s, now, connected, speaking, wake, mic: micState, heard, showIngredients, toggleIngredients, act }: ViewProps) {
   const mode = s.mode;
   const step = stepOf(mode);
   const fb = s.feedback;
@@ -69,7 +71,8 @@ export function TabletView({ s, now, connected, speaking, wake, showIngredients,
   const highlight = fbFresh && fb.kind === 'hint';
   const guided = underlying(mode).kind === 'guided';
   const paused = mode.kind === 'paused';
-  const mic = !connected ? 'keine Verbindung' : s.pending ? 'verarbeitet …' : speaking ? 'spricht' : paused ? 'pausiert' : 'hört zu';
+  const micProblem = micState && micState !== 'hört zu' && micState !== 'aus' ? `Mikrofon: ${micState}` : '';
+  const mic = !connected ? 'keine Verbindung' : micProblem || (s.pending ? 'verarbeitet …' : speaking ? 'spricht' : paused ? 'pausiert' : 'hört zu');
   const undoLeft = s.undo ? Math.ceil((s.undo.until - now) / 1000) : 0;
   const qty = s.quantity && now - s.quantity.at < HINT_MS ? ingredient(s.quantity.id) : undefined;
   const modal = mode.kind === 'confirmCancel' || mode.kind === 'clarify';
@@ -81,7 +84,8 @@ export function TabletView({ s, now, connected, speaking, wake, showIngredients,
   return (
     <div className={`tablet ${guided ? 'is-guided' : ''}`}>
       <header className="statusbar">
-        <span className={`mic mic-${mic.split(' ')[0]}`}><span aria-hidden="true">🎤</span> {mic}</span>
+        <span className={`mic mic-${micProblem ? 'keine' : mic.split(' ')[0]}`}><span aria-hidden="true">🎤</span> {mic}</span>
+        {heard && <span className="heard" aria-hidden="true">«{heard}»</span>}
         <span className="feedback" role="status" aria-live="polite">{polite}</span>
         <span className="feedback error" role="alert" aria-live="assertive">{assertive}</span>
         {undoLeft > 0 && !modal && (

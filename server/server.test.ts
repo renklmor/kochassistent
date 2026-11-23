@@ -14,6 +14,7 @@ const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'koch-log-'));
 
 const send = (m: object) => ws.send(JSON.stringify(m));
 const voice = (intent: string, arg?: unknown) => send({ type: 'input', intent, arg, source: 'wizard-voice' });
+const mic = (intent: string, transcript: string, arg?: unknown) => send({ type: 'input', intent, arg, source: 'mic-voice', transcript });
 const touch = (intent: string, arg?: unknown) => send({ type: 'input', intent, arg, source: 'touch' });
 const ctl = (action: string, value?: string) => send({ type: 'control', action, value });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -116,6 +117,23 @@ describe('Server', () => {
     const exec = (await since()).filter((x) => x.event === 'executed');
     expect(exec.map((x) => [x.intent, x.noiseMode])).toEqual([['UNKNOWN', 'true'], ['UNKNOWN', 'true'], ['NEXT', 'false']]);
   }, 10_000);
+
+  it('Mikrofon: wie Sprache (UNKNOWN erlaubt, Störungen wirken), kurze Verarbeitung, Wortlaut im Log', async () => {
+    mic('UNKNOWN', 'äh was');
+    await sleep(600);
+    ctl('inject');
+    mic('NEXT', 'weiter bitte');
+    await sleep(100);
+    expect(last.state.pending?.intent).toBe('REPEAT');
+    await processed();
+    const exec = (await since()).filter((x) => x.event === 'executed');
+    expect(exec.map((x) => [x.source, x.intent, x.transcript, x.delayMs])).toEqual([['mic-voice', 'UNKNOWN', 'äh was', '300'], ['mic-voice', 'REPEAT', 'weiter bitte', '300']]);
+    const n = (await rows()).length;
+    send({ type: 'input', intent: 'NEXT', source: 'touch', transcript: 'x' }); // Wortlaut nur vom Mikrofon
+    mic('NEXT', 'x'.repeat(201));
+    await sleep(100);
+    expect((await rows()).length).toBe(n);
+  });
 
   it('verwirft ungültige Nachrichten', async () => {
     const n = (await rows()).length;

@@ -8,3 +8,4 @@ export const GUIDE_WAIT_MS = 20000;    // Führungsmodus: nach «Noch nicht» er
 export const TIME_FACTOR = 0.1;        // Verkürzung der Schrittdauer im Test (1 = echte Dauer)
 export const READ_MS_PER_CHAR = 65;    // geschätzte Vorlesedauer pro Zeichen (Phase «reading»)
 export const NOISE_INPUTS = 2;         // Lärm-Modus: so viele Wizard-Eingaben werden zu UNKNOWN
+export const MIC_PROCESS_MS = 300;     // echtes Mikrofon: kurze Verarbeitung (die Erkennung selbst dauert schon)

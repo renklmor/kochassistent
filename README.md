@@ -1,26 +1,117 @@
 # Kochassistent – Medium-Fidelity-Prototyp (ZHAW NUI, Design Lab 3)
 
 Sprachbasierte, berührungsfreie Rezeptbedienung. Die Spracherkennung spielt ein Teammitglied
-(Wizard-of-Oz). Tablet und Wizard sind über einen kleinen Node-Server auf dem Laptop live
-synchronisiert. Kein Login, keine Datenbank, keine Cloud, keine echte Spracherkennung.
+(Wizard-of-Oz), für Demos kann die App auch selbst über das Mikrofon zuhören (Abschnitt «Demo auf
+dem Mac»). Tablet und Wizard sind über einen kleinen Node-Server auf dem Laptop live
+synchronisiert. Kein Login, keine Datenbank.
 
 | Ansicht | Gerät | URL |
-|Was das Team vor den Tests selbst prüfen muss: **[CHECKLISTE.md](CHECKLISTE.md)**.
-
----|---|---|
-| `/tablet` | iPad quer (Testperson) | `http(s)://<laptop-ip>:5173/tablet` |
+|---|---|---|
+| `/tablet` | iPad quer (Testperson) – oder ein Browserfenster auf dem Mac | `http(s)://<laptop-ip>:5173/tablet` |
 | `/wizard` | Laptop (für die Testperson nicht sichtbar) | `http(s)://localhost:5173/wizard` |
+
+Was das Team vor den Tests selbst prüfen muss: **[CHECKLISTE.md](CHECKLISTE.md)**.
 
 ---
 
-## 1. Installation und Start
+## Installationshilfe (für alle im Team)
+
+Du brauchst nichts ausser einem Laptop mit Internet. Dauer: ca. 10 Minuten.
+
+**1. Node.js installieren** (einmalig)
+- Auf https://nodejs.org die Version **«LTS»** herunterladen und installieren (mindestens 22.18).
+- Danach ein **neues** Terminal öffnen (Mac: Programme › Dienstprogramme › Terminal;
+  Windows: Startmenü › «PowerShell») und prüfen:
+  ```bash
+  node -v      # zeigt z. B. v22.19.0 oder v24.x – kleiner als v22.18 geht nicht
+  ```
+
+**2. Code holen** – eine der beiden Varianten:
+- *Mit Git:* Einladung zum Repository annehmen, dann
+  ```bash
+  git clone REPO_URL.git
+  cd kochassistent
+  ```
+  - Mac: Fragt das System nach den «Command Line Tools», auf «Installieren» klicken und danach
+    den Befehl wiederholen.
+  - Login: Das normale Passwort wird abgelehnt. Am einfachsten **GitHub Desktop**
+    (desktop.github.com, mit dem Server `github.zhaw.ch` als «GitHub Enterprise» anmelden,
+    dann «Clone repository») – oder im Terminal ein Personal Access Token als Passwort
+    (github.zhaw.ch › Settings › Developer settings › Tokens, Recht `repo`).
+- *Ohne Git:* Angemeldet auf der Repository-Seite «Code › Download ZIP» (geht nur mit Zugriff,
+  weil das Repository privat ist), entpacken, im Terminal in den Ordner wechseln: `cd ` tippen,
+  den Ordner ins Terminal ziehen, Enter.
+
+**3. Starten**
+```bash
+npm install    # einmalig (lädt die Bibliotheken, ca. 1 Minute)
+npm start      # baut die App und startet den Server
+```
+Das Terminal zeigt danach die Adressen an. Das Terminal-Fenster offen lassen, solange ihr testet;
+beenden mit **Ctrl + C**.
+
+**4. Öffnen** – in **Google Chrome**:
+- Wizard: `http://localhost:5173/wizard`
+- Tablet-Ansicht: `http://localhost:5173/tablet` (auf dem Laptop) oder die angezeigte
+  `http://<IP>:5173/tablet` (auf dem Tablet im selben WLAN/Hotspot)
+
+**Neue Version holen:** `git pull` (bzw. neues ZIP), dann wieder `npm install` und `npm start`.
+
+| Problem | Lösung |
+|---|---|
+| `node` oder `npm`: «command not found» / «nicht erkannt» | Node.js nicht installiert, oder das Terminal war schon offen: Terminal schliessen und neu öffnen. |
+| Windows PowerShell: «Ausführung von Skripts ist auf diesem System deaktiviert» | Einmalig `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` ausführen und mit «J» bestätigen – oder statt PowerShell die «Eingabeaufforderung» (cmd) verwenden. |
+| `npm install` meldet Fehler | Internetverbindung prüfen; im richtigen Ordner? (`ls` bzw. `dir` muss `package.json` zeigen). |
+| `EADDRINUSE` / Port belegt | Der Server läuft schon (anderes Terminal). Dort mit Ctrl + C beenden, oder anderen Port: Mac `PORT=8080 npm start`, Windows PowerShell `$env:PORT=8080; npm start`. |
+| Mac fragt «Eingehende Verbindungen für node erlauben?» | «Erlauben» – sonst erreicht das Tablet den Laptop nicht. Windows: Firewall-Dialog «Zugriff zulassen» (privates Netzwerk). |
+| Seite bleibt leer / «Keine Verbindung zum Laptop» | Läuft `npm start` noch im Terminal? Richtige Adresse (`localhost` nur auf dem Laptop selbst)? |
+| Weiteres | Abschnitt «Fehlerbehebung» unten. |
+
+---
+
+## Demo auf dem Mac (mit Mikrofon, ohne Tablet)
+
+Für Vorführungen hört die App selbst zu – echte Spracherkennung des Browsers, kein Wizard nötig.
+
+1. `npm start`, dann in **Chrome** `http://localhost:5173/tablet` öffnen – **genau so, mit
+   `localhost`**: Über `http://<IP>:…` blockiert der Browser das Mikrofon (nur `localhost` oder
+   HTTPS gelten als sicher).
+2. **«🎤 Mit Mikrofon starten»** klicken und den Mikrofon-Zugriff erlauben.
+3. Sprechen, z. B. «Start», «weiter», «zurück», «nochmal», «wie viel Kokosmilch?», «wie viel
+   davon?», «Schritt vier», «Pause», «fortsetzen», «führ mich», «ja», «noch nicht», «selbst
+   steuern», «beenden», «nein, zurück». Oben links steht, was die App gehört hat.
+4. Optional in einem zweiten Fenster `http://localhost:5173/wizard` öffnen: Störungen einspielen
+   oder eingreifen, wenn die Erkennung danebenliegt. Wizard-Klicks und Mikrofon wirken beide.
+
+Hinweise:
+- **Warten, bis die App fertig gesprochen hat.** Während der eigenen Sprachausgabe hört sie
+  bewusst nicht zu (sonst versteht sie sich selbst); Dazwischenreden geht deshalb nicht.
+- Die Erkennung kennt nur einfache **Schlüsselwörter** (`src/logic/keywords.ts`), kein echtes
+  Sprachverständnis. Unbekanntes → «Das habe ich nicht verstanden».
+- **Chrome schickt die Audiodaten zur Erkennung an Google**, deshalb braucht es Internet. Für
+  Usability-Tests mit Testpersonen den Wizard-Modus («Tippe hier, um zu beginnen») verwenden
+  oder die Personen vorher informieren. Safari geht teilweise (Diktierfunktion muss aktiv sein),
+  Firefox nicht.
+- Mikrofon blockiert? Chrome: Symbol links in der Adresszeile › Mikrofon › Zulassen.
+  macOS: Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon › Google Chrome einschalten.
+  Windows: Einstellungen › Datenschutz und Sicherheit › Mikrofon › Desktop-Apps Zugriff erlauben.
+- **Kein Internet am Vorführort / Erkennung versagt:** Seite neu laden und «Tippe hier, um zu
+  beginnen» wählen, dann spielt ein Teammitglied im Wizard-Fenster die Erkennung (Wizard-of-Oz).
+- Lange Sätze ohne Befehl (Gespräch im Raum) ignoriert die App; kurze unbekannte Äusserungen
+  beantwortet sie mit «nicht verstanden».
+- Im Log stehen Mikrofon-Eingaben mit `source = mic-voice` und dem erkannten Wortlaut in
+  `transcript`.
+
+---
+
+## 1. Installation und Start (Referenz)
 
 Voraussetzung: Node.js ≥ 22.18 (der Server läuft direkt als TypeScript, ohne Build-Schritt).
 
 ```bash
 npm install && npm start     # Testbetrieb: baut die App und startet den Server
 npm run dev                  # Entwicklung mit Hot-Reload (ohne Service Worker)
-npm test                     # Reducer- und Server-Tests (Vitest)
+npm test                     # Reducer-, Schlüsselwort- und Server-Tests (Vitest)
 npm run build                # Typprüfung + Build
 npm run e2e -- http://localhost:5173   # T1–T6 × Sprache/Touch/Tastatur im headless Chrome (Server muss laufen)
 ```
@@ -87,7 +178,7 @@ vorhanden sind und es mindestens 7 Schritte gibt.
 
 ### Zeiten anpassen
 
-`src/config.ts`: Verarbeitungszeit einer Wizard-Eingabe (1 s, «langsam» 3 s), Quittung (3 s), Rückgängig-Fenster (5 s), Touch-Hinweis (6 s), Wartezeit nach
+`src/config.ts`: Verarbeitungszeit einer Wizard-Eingabe (1 s, «langsam» 3 s, Mikrofon 0,3 s), Quittung (3 s), Rückgängig-Fenster (5 s), Touch-Hinweis (6 s), Wartezeit nach
 «Noch nicht» (20 s), Verkürzungsfaktor der Schrittdauer (`TIME_FACTOR = 0.1`, also läuft ein
 10-Minuten-Schritt im Test 60 s), geschätzte Vorlesedauer pro Zeichen.
 
@@ -113,7 +204,7 @@ vorhanden sind und es mindestens 7 Schritte gibt.
    - **Notiz:** Äusserung ohne passende Regel? Unten links eine Notiz erfassen. Sie hängt am
      letzten Log-Eintrag (während «verarbeitet» ist das Feld kurz gesperrt, damit sie am richtigen
      Eintrag landet).
-6. **Störungen** (wirken nur auf Wizard-Eingaben, also «Sprache»; Touch und Tastatur bleiben
+6. **Störungen** (wirken nur auf Spracheingaben – Wizard-Klicks und Mikrofon; Touch und Tastatur bleiben
    unbeeinflusst, damit jede Aufgabe lösbar bleibt):
    - *Erkennungsfehler einspielen*: Das nächste «weiter» wird zu «wiederholen».
      Das Tablet zeigt schon «Gehört: «wiederholen»», im Log steht `injected: true`.
@@ -137,16 +228,17 @@ Wizard-Adresse kennt, kann steuern – deshalb im eigenen Hotspot testen.
 ### Log-Format
 
 Pro Ereignis: `time`, `participant`, `task`, `event`, `source`, `requested`, `intent`, `arg`,
-`before`, `after`, `injected`, `noiseMode`, `delayMs`, `note`.
+`before`, `after`, `injected`, `noiseMode`, `delayMs`, `note`, `transcript`.
 
 | Feld | Inhalt |
 |---|---|
 | `event` | `heard` (Wizard-Klick), `executed` (nach der Verarbeitung), `input` (Touch/Tastatur), `dropped` (Wizard-Klick während Verarbeitung), `discarded` (wartende Wizard-Eingabe durch Touch verworfen), `tick` (Führungsmodus), `control` (Sitzung, Störungen), `note` |
-| `source` | `wizard-voice` / `touch` / `keyboard`, dazu `system` (Führungsmodus-Uhr) und `wizard` (Steuerung) |
+| `source` | `wizard-voice` / `mic-voice` (echtes Mikrofon) / `touch` / `keyboard`, dazu `system` (Führungsmodus-Uhr) und `wizard` (Steuerung) |
 | `requested` / `intent` | was ausgelöst wurde / was angewendet wurde (z. B. `NEXT` → `REPEAT` bei Erkennungsfehler, `UNKNOWN` bei Lärm) |
 | `before` / `after` | Zustand vorher/nachher, z. B. `self(3)`, `guided(4,proposing)` |
 | `delayMs` | Verarbeitungszeit (1000 / 3000) bei `heard` und `executed`, sonst 0 |
 | `note` | Freitext-Notiz des Wizards |
+| `transcript` | nur Mikrofon: was die Spracherkennung wörtlich verstanden hat |
 
 Keine Audioaufnahmen, keine Namen. Enter auf einem fokussierten Button zählt als `keyboard`,
 nicht als `touch`.
@@ -157,7 +249,7 @@ nicht als `touch`.
 
 | Bereich | Status | Bemerkung |
 |---|---|---|
-| Spracherkennung | **simuliert** | Wizard löst Intents aus. Keine echte Erkennung eingebaut (Schnittstelle `SpeechInput` bleibt für später). |
+| Spracherkennung | **simuliert** (Standard) / **echt, einfach** (Mikrofon-Modus) | Im Test löst der Wizard Intents aus. Mikrofon-Modus: Web Speech API (Chrome → Google), nur Schlüsselwörter, `de-CH` (Rückfall `de-DE`), hört während der eigenen Ausgabe nicht zu. |
 | Erkennungsfehler, Lärm, langsame Antwort | **simuliert** | auf Knopfdruck im Wizard |
 | Verarbeitungszeit, «verarbeitet …» | **simuliert** | feste 1 s (bzw. 3 s) nach jedem Wizard-Klick; «hört zu / spricht / pausiert» sind aus dem Zustand abgeleitet |
 | Rückfrage «Welche Zutat?» | **simuliert** | Wizard entscheidet, dass die Äusserung mehrdeutig war (W) |
@@ -329,11 +421,12 @@ docs/plan/                 Auftrag v2 und Systemplan (Übergangstabelle = Spezif
 src/main.tsx               Routen /tablet, /wizard (und /mockup nur im Dev-Modus)
 src/styles.css             alle Styles (Farben WCAG AA)
 src/logic/machine.ts       Zustandsmaschine (reiner Reducer) – von Tablet, Wizard und Server genutzt
+src/logic/keywords.ts      Schlüsselwörter → Intent (Mikrofon-Modus) + keywords.test.ts
 src/logic/machine.test.ts  Tests: jede Intent-Zeile, jede Regel, jeder Grenzfall
 src/config.ts              alle Zeiten
 src/data/recipe.json       Rezept (Beispiel)
 src/sync.ts                WebSocket-Verbindung zum Server
-src/speech/                Schnittstellen (types.ts), SpeechInput (WizardInput), SpeechOutput (BrowserTTS)
+src/speech/                Schnittstellen (types.ts), SpeechInput (WizardInput, WebSpeechInput), SpeechOutput (BrowserTTS)
 src/tablet/Tablet.tsx      Tablet: Sync, Ton, Tasten, Wake Lock
 src/tablet/TabletView.tsx  Tablet-Darstellung (rein, Props → JSX)
 src/tablet/Mockup.tsx      feste Zustände für /mockup?s=1..6

@@ -7,27 +7,29 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { reduce, initialState, describe, ingredient, INTENTS, STEP_COUNT, type State, type Intent, type MachineEvent } from '../src/logic/machine.ts';
-import { NOISE_INPUTS, PROCESS_MS, SLOW_PROCESS_MS } from '../src/config.ts';
+import { MIC_PROCESS_MS, NOISE_INPUTS, PROCESS_MS, SLOW_PROCESS_MS } from '../src/config.ts';
 
 const DEV = process.argv.includes('--dev');
 const NO_STATIC = process.argv.includes('--no-static'); // Testbetrieb: nur WebSocket + CSV, kein dist/ nötig
 const PORT = Number(process.env.PORT ?? 5173);
 const ROOT = path.resolve(import.meta.dirname, '..');
 const LOG_DIR = process.env.LOG_DIR ?? path.join(ROOT, 'logs');
-const SOURCES = ['wizard-voice', 'touch', 'keyboard'] as const;
+const SOURCES = ['wizard-voice', 'mic-voice', 'touch', 'keyboard'] as const;
 type InputSource = (typeof SOURCES)[number];
+// Sprache = Wizard-Klick oder echtes Mikrofon: beide laufen über Verarbeitung und Störungen
+const isVoice = (s: InputSource) => s === 'wizard-voice' || s === 'mic-voice';
 type Source = InputSource | 'system' | 'wizard';
 
 // ---------- Zustand ----------
 let state: State = initialState();
 const meta = { participant: '', task: '', injectArmed: false, noiseLeft: 0, slowNext: false };
 // Störungen, die die wartende Wizard-Eingabe verbraucht hat (gehen bei «discarded» zurück, Plan #15)
-let pendingInfo: { requested: Intent; injected: boolean; noise: boolean; slow: boolean; delayMs: number } | null = null;
+let pendingInfo: { source: InputSource; requested: Intent; injected: boolean; noise: boolean; slow: boolean; delayMs: number; transcript: string } | null = null;
 
 // ---------- Log ----------
 type LogEntry = {
   time: string; participant: string; task: string; event: string; source: Source; requested: string; intent: string;
-  arg: string; before: string; after: string; injected: boolean; noiseMode: boolean; delayMs: number; note: string;
+  arg: string; before: string; after: string; injected: boolean; noiseMode: boolean; delayMs: number; note: string; transcript: string;
 };
 const log: LogEntry[] = [];
 let session = { file: '', start: 0 };
@@ -47,12 +49,12 @@ function record(e: Rec, before: State = state) {
   log.push({
     time: new Date().toISOString(), participant: meta.participant, task: meta.task,
     intent: e.requested, arg: '', before: describe(before.mode), after: describe(state.mode),
-    injected: false, noiseMode: false, delayMs: 0, note: '', ...e,
+    injected: false, noiseMode: false, delayMs: 0, note: '', transcript: '', ...e,
   });
   save();
 }
 
-const CSV_COLS = ['time', 'participant', 'task', 'event', 'source', 'requested', 'intent', 'arg', 'before', 'after', 'injected', 'noiseMode', 'delayMs', 'note'] as const;
+const CSV_COLS = ['time', 'participant', 'task', 'event', 'source', 'requested', 'intent', 'arg', 'before', 'after', 'injected', 'noiseMode', 'delayMs', 'note', 'transcript'] as const;
 // Führendes ' verhindert, dass Excel Zellen wie «=…» als Formel ausführt
 const cell = (v: unknown) => { const t = String(v); return `"${(/^[=+\-@\t\r]/.test(t) ? "'" + t : t).replace(/"/g, '""')}"`; };
 const csv = () => [CSV_COLS.join(','), ...log.map((e) => CSV_COLS.map((c) => cell(e[c])).join(','))].join('\n');
@@ -61,10 +63,10 @@ const csv = () => [CSV_COLS.join(','), ...log.map((e) => CSV_COLS.map((c) => cel
 const step = (e: MachineEvent) => { state = reduce(state, e); };
 const argStr = (arg: unknown) => (arg === undefined ? '' : String(arg));
 
-function input(intent: Intent, arg: string | number | undefined, source: InputSource) {
+function input(intent: Intent, arg: string | number | undefined, source: InputSource, transcript = '') {
   const before = state;
-  if (source === 'wizard-voice') {
-    if (state.pending) { record({ event: 'dropped', source, requested: intent, arg: argStr(arg) }); return; }
+  if (isVoice(source)) {
+    if (state.pending) { record({ event: 'dropped', source, requested: intent, arg: argStr(arg), transcript }); return; }
     // Störungen wirken beim Klick (Plan #3); nur Wizard-Eingaben (B8)
     let applied = intent, injected = false;
     const noise = meta.noiseLeft > 0;
@@ -72,17 +74,17 @@ function input(intent: Intent, arg: string | number | undefined, source: InputSo
     else if (intent === 'NEXT' && meta.injectArmed) { applied = 'REPEAT'; injected = true; meta.injectArmed = false; }
     const slow = meta.slowNext;
     meta.slowNext = false;
-    const delayMs = slow ? SLOW_PROCESS_MS : PROCESS_MS;
+    const delayMs = slow ? SLOW_PROCESS_MS : source === 'mic-voice' ? MIC_PROCESS_MS : PROCESS_MS;
     step({ type: 'HEAR', intent: applied, arg: noise ? undefined : arg, at: Date.now(), delayMs });
-    pendingInfo = { requested: intent, injected, noise, slow, delayMs };
-    record({ event: 'heard', source, requested: intent, intent: applied, arg: argStr(arg), injected, noiseMode: noise, delayMs }, before);
+    pendingInfo = { source, requested: intent, injected, noise, slow, delayMs, transcript };
+    record({ event: 'heard', source, requested: intent, intent: applied, arg: argStr(arg), injected, noiseMode: noise, delayMs, transcript }, before);
   } else {
     if (state.pending && pendingInfo) {
       const p = pendingInfo;
       if (p.injected) meta.injectArmed = true;
       if (p.noise) meta.noiseLeft++;
       if (p.slow) meta.slowNext = true;
-      record({ event: 'discarded', source: 'wizard-voice', requested: p.requested, intent: state.pending.intent, arg: argStr(state.pending.arg), injected: p.injected, noiseMode: p.noise });
+      record({ event: 'discarded', source: p.source, requested: p.requested, intent: state.pending.intent, arg: argStr(state.pending.arg), injected: p.injected, noiseMode: p.noise, transcript: p.transcript });
       pendingInfo = null;
     }
     step({ type: 'INPUT', intent, arg, at: Date.now() });
@@ -103,7 +105,7 @@ function schedule() {
     const info = pendingInfo;
     step({ type: 'PROCESS', at: Date.now() });
     pendingInfo = null;
-    record({ event: 'executed', source: 'wizard-voice', requested: info?.requested ?? p.intent, intent: p.intent, arg: argStr(p.arg), injected: !!info?.injected, noiseMode: !!info?.noise, delayMs: info?.delayMs ?? 0 }, before);
+    record({ event: 'executed', source: info?.source ?? 'wizard-voice', requested: info?.requested ?? p.intent, intent: p.intent, arg: argStr(p.arg), injected: !!info?.injected, noiseMode: !!info?.noise, delayMs: info?.delayMs ?? 0, transcript: info?.transcript ?? '' }, before);
     schedule();
     broadcast();
   }, Math.max(0, p.until - Date.now()));
@@ -153,9 +155,11 @@ function control(action: string, v: string) {
 }
 
 // Prüft eine Eingabe gegen Plan 4 (Vertrauensgrenze: alles aus dem Netz)
-function validInput(m: { intent?: unknown; arg?: unknown; source?: unknown }): boolean {
+function validInput(m: { intent?: unknown; arg?: unknown; source?: unknown; transcript?: unknown }): boolean {
   if (!INTENTS.includes(m.intent as Intent) || !SOURCES.includes(m.source as InputSource)) return false;
-  if (m.intent === 'UNKNOWN' && m.source !== 'wizard-voice') return false;
+  if (m.intent === 'UNKNOWN' && !isVoice(m.source as InputSource)) return false;
+  // Erkannter Wortlaut nur vom Mikrofon, kurz
+  if (m.transcript !== undefined && (m.source !== 'mic-voice' || typeof m.transcript !== 'string' || m.transcript.length > 200)) return false;
   if (m.intent === 'GOTO') return Number.isInteger(m.arg) && (m.arg as number) >= 1 && (m.arg as number) <= STEP_COUNT;
   if (m.intent === 'QUANTITY') return typeof m.arg === 'string' && !!ingredient(m.arg);
   return m.arg === undefined;
@@ -170,11 +174,11 @@ wss.on('connection', (ws: WebSocket) => {
   ws.send(message());
   ws.on('error', (err) => console.warn('WebSocket-Fehler:', err.message)); // z. B. Nachricht > maxPayload; ohne Handler stürzt der Server ab
   ws.on('message', (raw) => {
-    let msg: { type?: unknown; intent?: unknown; arg?: unknown; source?: unknown; action?: unknown; value?: unknown };
+    let msg: { type?: unknown; intent?: unknown; arg?: unknown; source?: unknown; transcript?: unknown; action?: unknown; value?: unknown };
     try { msg = JSON.parse(String(raw)); } catch { return; }
     if (!msg || typeof msg !== 'object') return;
     if (msg.type === 'input' && validInput(msg)) {
-      input(msg.intent as Intent, msg.arg as string | number | undefined, msg.source as InputSource);
+      input(msg.intent as Intent, msg.arg as string | number | undefined, msg.source as InputSource, (msg.transcript as string | undefined) ?? '');
     } else if (msg.type === 'control' && typeof msg.action === 'string' && (msg.value === undefined || typeof msg.value === 'string')) {
       if (!control(msg.action, msg.value ?? '')) return;
     } else return;

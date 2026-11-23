@@ -5,7 +5,8 @@ import { RECIPE, initialState, type Mode } from '../logic/machine.ts';
 import { ACK_MS } from '../config.ts';
 import { BrowserTTS } from '../speech/BrowserTTS.ts';
 import { WizardInput } from '../speech/WizardInput.ts';
-import type { SpeechInput } from '../speech/types.ts';
+import { WebSpeechInput, webSpeechSupported } from '../speech/WebSpeechInput.ts';
+import type { MicState, SpeechInput } from '../speech/types.ts';
 import { TabletView, type Act } from './TabletView.tsx';
 
 function useWakeLock(enabled: boolean) {
@@ -29,23 +30,42 @@ function useWakeLock(enabled: boolean) {
   return status;
 }
 
-// Spracheingabe kommt im Wizard-of-Oz über den Server; die Schnittstelle bleibt für eine spätere echte Erkennung.
-const speechInput: SpeechInput = new WizardInput();
-
 export function Tablet() {
   const { data, connected, send } = useSync();
   const now = useServerNow(data?.offset ?? 0);
   const [ready, setReady] = useState(false); // erstes Tippen schaltet Ton (iOS) und Wake Lock frei
+  const [useMic, setUseMic] = useState(false); // echte Erkennung (Mac-Demo) statt nur Wizard
+  const [micState, setMicState] = useState<MicState>('aus');
+  const [heard, setHeard] = useState<{ text: string; at: number } | null>(null);
   const [speaking, setSpeaking] = useState(false);
   const [showIngredients, setShowIngredients] = useState(false);
-  const tts = useMemo(() => new BrowserTTS(setSpeaking), []);
+  const speakingRef = useRef(false);
+  const tts = useMemo(() => new BrowserTTS((on) => { speakingRef.current = on; setSpeaking(on); }), []);
   const wake = useWakeLock(ready);
 
   const act: Act = (intent, source, arg) => send({ type: 'input', intent, arg, source });
   const s = data?.state ?? initialState();
   const offset = data?.offset ?? 0;
 
-  useEffect(() => { speechInput.start(() => {}); return () => speechInput.stop(); }, []);
+  // Spracheingabe: Wizard (Standard) oder echtes Mikrofon. Der Wizard kann in beiden Fällen eingreifen.
+  const inputRef = useRef<SpeechInput | null>(null);
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  useEffect(() => {
+    if (!ready) return;
+    const input: SpeechInput = useMic ? new WebSpeechInput() : new WizardInput();
+    inputRef.current = input;
+    input.start((intent, arg, transcript) => {
+      setHeard({ text: transcript, at: Date.now() });
+      // Lange Sätze ohne Befehl sind Gespräch im Raum (Demo), kein «nicht verstanden»
+      if (intent === 'UNKNOWN' && transcript.split(' ').length > 6) return;
+      sendRef.current({ type: 'input', intent, arg, source: 'mic-voice', transcript });
+    }, { onState: setMicState, onInterim: (text) => setHeard({ text, at: Date.now() }) });
+    input.setMuted?.(speakingRef.current); // spricht die App gerade (z. B. Start-Ton), erst danach zuhören
+    return () => { input.stop(); inputRef.current = null; setMicState('aus'); };
+  }, [ready, useMic]);
+  // Während der eigenen Sprachausgabe nicht zuhören, sonst versteht die App sich selbst (kein Barge-in)
+  useEffect(() => { inputRef.current?.setMuted?.(speaking); }, [speaking]);
 
   // Sprachausgabe: jede neue Äusserung genau einmal (nicht beim Neuverbinden wiederholen)
   const sayAt = s.say?.at;
@@ -90,7 +110,15 @@ export function Tablet() {
         <button type="button" className="primary big" autoFocus onClick={() => { tts.speak(' '); setReady(true); }}>
           Tippe hier, um zu beginnen
         </button>
-        <p className="small">Schaltet Sprachausgabe und «Bildschirm bleibt an» frei.</p>
+        <p className="small">Schaltet Sprachausgabe und «Bildschirm bleibt an» frei. Die Spracherkennung spielt der Wizard.</p>
+        {webSpeechSupported && (
+          <>
+            <button type="button" className="big" onClick={() => { tts.speak(' '); setUseMic(true); setReady(true); }}>
+              🎤 Mit Mikrofon starten
+            </button>
+            <p className="small">Echte Spracherkennung im Browser (Chrome empfohlen, braucht Internet). Der Wizard kann trotzdem eingreifen.</p>
+          </>
+        )}
         {!connected && <p className="small warn" role="alert">Keine Verbindung zum Laptop.</p>}
       </main>
     );
@@ -98,6 +126,7 @@ export function Tablet() {
 
   return (
     <TabletView s={s} now={now} connected={connected} speaking={speaking} wake={wake}
+      mic={useMic ? micState : undefined} heard={heard && Date.now() - heard.at < ACK_MS ? heard.text : ''}
       showIngredients={showIngredients} toggleIngredients={() => setShowIngredients((v) => !v)} act={act} />
   );
 }

@@ -1,7 +1,8 @@
 # Kochassistent – Hinweise für Coding-Agents
 
 Wizard-of-Oz-Prototyp (ZHAW NUI): Tablet-Ansicht `/tablet` + Wizard-Pult `/wizard`, live
-synchronisiert über einen Node-WebSocket-Server. Keine echte Spracherkennung, kein Capacitor.
+synchronisiert über einen Node-WebSocket-Server. Spracherkennung spielt der Wizard; optionaler
+Mikrofon-Modus (Web Speech API + `src/logic/keywords.ts`, Quelle `mic-voice`) für Mac-Demos. Kein Capacitor.
 Auftrag und Plan: `docs/plan/auftrag-v2.md`, `docs/plan/system-plan.md` (Übergangstabelle 3.4
 ist die Spezifikation des Reducers).
 
@@ -27,6 +28,8 @@ Mockup der Tablet-Zustände (nur Dev): `/mockup?s=1..6`.
 - `server/index.ts`: hält den einzigen Zustand, wendet Störungen beim Klick an, setzt genau zwei
   Timer (`pending.until` → PROCESS, `guided.until` → TICK), loggt jedes Ereignis, validiert jede
   Nachricht (Plan Abschnitt 4).
+- Mikrofon: `WebSpeechInput` wird während der eigenen TTS stummgeschaltet (`setMuted`, abort) –
+  sonst erkennt die App ihre eigene Ausgabe. `BrowserTTS` hat dafür einen Sicherheits-Timer.
 - Clients rendern nur `state` vom Server; Uhrversatz über `now` in der Nachricht (`useServerNow`).
 - `src/tablet/TabletView.tsx` ist rein (Props → JSX), `Tablet.tsx` der Container.
 

@@ -54,6 +54,15 @@ Was automatisch geprüft ist und was ihr selbst prüfen müsst. Details zu allem
 - [ ] **Bildschirm bleibt an:** Geht das Tablet während eines langen Schritts nicht in den Ruhezustand?
   - Ohne HTTPS: Auto-Sperre am Tablet von Hand ausschalten.
 
+## 3b. Demo auf dem Mac mit Mikrofon (Mittwoch)
+
+- [ ] Jedes Teammitglied: Installationshilfe im README durchgespielt, `npm start` läuft
+- [ ] Chrome › `http://localhost:5173/tablet` › «🎤 Mit Mikrofon starten», Mikrofon erlaubt
+- [ ] Alle Befehle aus README «Demo auf dem Mac» einmal gesprochen – was wird falsch verstanden?
+- [ ] Im Vorführraum testen: Lautsprecher-Lautstärke, Abstand zum Mac, Nebengeräusche, WLAN (Erkennung braucht Internet)
+- [ ] Rückfall bereit: zweites Fenster mit `/wizard`, falls die Erkennung danebenliegt
+- [ ] Demo-Ablauf (welche Befehle in welcher Reihenfolge) vorher festlegen und einmal proben
+
 ## 4. Barrierefreiheit (für Aufgabe 4)
 
 - [ ] **VoiceOver (iPad):**

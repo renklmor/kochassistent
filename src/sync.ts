@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Intent, State } from './logic/machine.ts';
 
-export type Source = 'wizard-voice' | 'touch' | 'keyboard';
+export type Source = 'wizard-voice' | 'mic-voice' | 'touch' | 'keyboard';
 export type Meta = { participant: string; task: string; injectArmed: boolean; noiseLeft: number; slowNext: boolean };
 export type Synced = { state: State; meta: Meta; logCount: number; offset: number };
 export type Send = (msg:
-  | { type: 'input'; intent: Intent; arg?: string | number; source: Source }
+  | { type: 'input'; intent: Intent; arg?: string | number; source: Source; transcript?: string }
   | { type: 'control'; action: 'reset' | 'participant' | 'task' | 'inject' | 'noise' | 'slow' | 'note'; value?: string }) => void;
 
 // Server-Adresse: Standard = derselbe Host wie die Seite. Überschreiben mit ?server=host:port

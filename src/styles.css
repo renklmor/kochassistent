@@ -48,6 +48,7 @@ button.big { font-size: 1.6rem; padding: 18px 40px; }
 .mic-spricht, .mic-verarbeitet { background: var(--blue-bg); color: var(--blue-fg); }
 .mic-pausiert { background: var(--amber-bg); color: var(--amber-fg); }
 .mic-keine { background: var(--red-bg); color: var(--red-fg); }
+.heard { color: var(--muted); font-style: italic; max-width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feedback { flex: 1; font-weight: 600; }
 .feedback:empty { display: none; }
 .feedback.error { background: var(--red-bg); color: var(--red-fg); padding: 8px 14px; border-radius: 10px; }
