@@ -6,110 +6,176 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { reduce, initialState, describe, INTENTS, type State, type Intent } from '../src/logic/machine.ts';
-import { NOISE_INPUTS } from '../src/config.ts';
+import { reduce, initialState, describe, ingredient, INTENTS, STEP_COUNT, type State, type Intent, type MachineEvent } from '../src/logic/machine.ts';
+import { NOISE_INPUTS, PROCESS_MS, SLOW_PROCESS_MS } from '../src/config.ts';
 
 const DEV = process.argv.includes('--dev');
+const NO_STATIC = process.argv.includes('--no-static'); // Testbetrieb: nur WebSocket + CSV, kein dist/ nötig
 const PORT = Number(process.env.PORT ?? 5173);
 const ROOT = path.resolve(import.meta.dirname, '..');
-const SOURCES = ['wizard-voice', 'auto-voice', 'touch', 'keyboard'] as const;
-type Source = (typeof SOURCES)[number] | 'system' | 'wizard';
+const LOG_DIR = process.env.LOG_DIR ?? path.join(ROOT, 'logs');
+const SOURCES = ['wizard-voice', 'touch', 'keyboard'] as const;
+type InputSource = (typeof SOURCES)[number];
+type Source = InputSource | 'system' | 'wizard';
 
 // ---------- Zustand ----------
 let state: State = initialState();
-const meta = { participant: '', task: '', injectArmed: false, noiseLeft: 0, processing: false, autoMode: false };
+const meta = { participant: '', task: '', injectArmed: false, noiseLeft: 0, slowNext: false };
+// Störungen, die die wartende Wizard-Eingabe verbraucht hat (gehen bei «discarded» zurück, Plan #15)
+let pendingInfo: { requested: Intent; injected: boolean; noise: boolean; slow: boolean; delayMs: number } | null = null;
 
 // ---------- Log ----------
 type LogEntry = {
-  time: string; participant: string; task: string; source: Source; requested: string; intent: string;
-  arg: string; before: string; after: string; injected: boolean; noiseMode: boolean;
+  time: string; participant: string; task: string; event: string; source: Source; requested: string; intent: string;
+  arg: string; before: string; after: string; injected: boolean; noiseMode: boolean; delayMs: number; note: string;
 };
 const log: LogEntry[] = [];
 let session = { file: '', start: 0 };
-fs.mkdirSync(path.join(ROOT, 'logs'), { recursive: true });
+fs.mkdirSync(LOG_DIR, { recursive: true });
 
 function newSession() {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  session = { file: path.join(ROOT, 'logs', `${meta.participant || 'ohne-ID'}_${stamp}.json`), start: log.length };
+  session = { file: path.join(LOG_DIR, `${meta.participant || 'ohne-ID'}_${stamp}.json`), start: log.length };
 }
 newSession();
 
-function record(e: Omit<LogEntry, 'time' | 'participant' | 'task'>) {
-  log.push({ time: new Date().toISOString(), participant: meta.participant, task: meta.task, ...e });
-  fs.writeFile(session.file, JSON.stringify(log.slice(session.start), null, 1), (err) => err && console.error('Log schreiben fehlgeschlagen:', err));
+// synchron: mehrere asynchrone Schreibvorgänge auf dieselbe Datei könnten sich überholen (Log ist klein)
+const save = () => { try { fs.writeFileSync(session.file, JSON.stringify(log.slice(session.start), null, 1)); } catch (err) { console.error('Log schreiben fehlgeschlagen:', err); } };
+
+type Rec = Pick<LogEntry, 'event' | 'source' | 'requested'> & Partial<Omit<LogEntry, 'time' | 'participant' | 'task'>>;
+function record(e: Rec, before: State = state) {
+  log.push({
+    time: new Date().toISOString(), participant: meta.participant, task: meta.task,
+    intent: e.requested, arg: '', before: describe(before.mode), after: describe(state.mode),
+    injected: false, noiseMode: false, delayMs: 0, note: '', ...e,
+  });
+  save();
 }
 
-const CSV_COLS = ['time', 'participant', 'task', 'source', 'requested', 'intent', 'arg', 'before', 'after', 'injected', 'noiseMode'] as const;
-const csv = () => [CSV_COLS.join(','), ...log.map((e) => CSV_COLS.map((c) => `"${String(e[c]).replace(/"/g, '""')}"`).join(','))].join('\n');
+const CSV_COLS = ['time', 'participant', 'task', 'event', 'source', 'requested', 'intent', 'arg', 'before', 'after', 'injected', 'noiseMode', 'delayMs', 'note'] as const;
+// Führendes ' verhindert, dass Excel Zellen wie «=…» als Formel ausführt
+const cell = (v: unknown) => { const t = String(v); return `"${(/^[=+\-@\t\r]/.test(t) ? "'" + t : t).replace(/"/g, '""')}"`; };
+const csv = () => [CSV_COLS.join(','), ...log.map((e) => CSV_COLS.map((c) => cell(e[c])).join(','))].join('\n');
 
-// ---------- Events ----------
-function apply(intent: Intent, arg: string | number | undefined, source: (typeof SOURCES)[number]) {
-  const voice = source === 'wizard-voice' || source === 'auto-voice';
-  let applied: Intent = intent;
-  let injected = false;
-  const noiseMode = voice && meta.noiseLeft > 0; // Lärm trifft nur Spracheingaben
-  if (noiseMode) { applied = 'UNKNOWN'; meta.noiseLeft--; }
-  else if (voice && intent === 'NEXT' && meta.injectArmed) { applied = 'REPEAT'; injected = true; meta.injectArmed = false; }
+// ---------- Ereignisse ----------
+const step = (e: MachineEvent) => { state = reduce(state, e); };
+const argStr = (arg: unknown) => (arg === undefined ? '' : String(arg));
+
+function input(intent: Intent, arg: string | number | undefined, source: InputSource) {
   const before = state;
-  state = reduce(state, { type: applied, at: Date.now(), arg, voice });
-  meta.processing = false;
-  record({ source, requested: intent, intent: applied, arg: arg === undefined ? '' : String(arg), before: describe(before.mode), after: describe(state.mode), injected, noiseMode });
+  if (source === 'wizard-voice') {
+    if (state.pending) { record({ event: 'dropped', source, requested: intent, arg: argStr(arg) }); return; }
+    // Störungen wirken beim Klick (Plan #3); nur Wizard-Eingaben (B8)
+    let applied = intent, injected = false;
+    const noise = meta.noiseLeft > 0;
+    if (noise) { applied = 'UNKNOWN'; meta.noiseLeft--; }
+    else if (intent === 'NEXT' && meta.injectArmed) { applied = 'REPEAT'; injected = true; meta.injectArmed = false; }
+    const slow = meta.slowNext;
+    meta.slowNext = false;
+    const delayMs = slow ? SLOW_PROCESS_MS : PROCESS_MS;
+    step({ type: 'HEAR', intent: applied, arg: noise ? undefined : arg, at: Date.now(), delayMs });
+    pendingInfo = { requested: intent, injected, noise, slow, delayMs };
+    record({ event: 'heard', source, requested: intent, intent: applied, arg: argStr(arg), injected, noiseMode: noise, delayMs }, before);
+  } else {
+    if (state.pending && pendingInfo) {
+      const p = pendingInfo;
+      if (p.injected) meta.injectArmed = true;
+      if (p.noise) meta.noiseLeft++;
+      if (p.slow) meta.slowNext = true;
+      record({ event: 'discarded', source: 'wizard-voice', requested: p.requested, intent: state.pending.intent, arg: argStr(state.pending.arg), injected: p.injected, noiseMode: p.noise });
+      pendingInfo = null;
+    }
+    step({ type: 'INPUT', intent, arg, at: Date.now() });
+    record({ event: 'input', source, requested: intent, arg: argStr(arg) }, before);
+  }
   schedule();
 }
 
-// Führungsmodus-Uhr: genau ein Timer, immer aus state.mode.until abgeleitet.
-let timer: NodeJS.Timeout | undefined;
+// Genau zwei Timer, aus dem Zustand abgeleitet: pending.until → PROCESS, guided.until → TICK.
+let processTimer: NodeJS.Timeout | undefined;
+let tickTimer: NodeJS.Timeout | undefined;
 function schedule() {
-  clearTimeout(timer);
-  const m = state.mode;
-  if (m.kind !== 'guided' || m.until === null) return;
-  timer = setTimeout(() => {
+  clearTimeout(processTimer);
+  clearTimeout(tickTimer);
+  const p = state.pending;
+  if (p) processTimer = setTimeout(() => {
     const before = state;
-    state = reduce(state, { type: 'TICK', at: Date.now() });
-    if (state !== before) record({ source: 'system', requested: 'TICK', intent: 'TICK', arg: '', before: describe(before.mode), after: describe(state.mode), injected: false, noiseMode: false });
+    const info = pendingInfo;
+    step({ type: 'PROCESS', at: Date.now() });
+    pendingInfo = null;
+    record({ event: 'executed', source: 'wizard-voice', requested: info?.requested ?? p.intent, intent: p.intent, arg: argStr(p.arg), injected: !!info?.injected, noiseMode: !!info?.noise, delayMs: info?.delayMs ?? 0 }, before);
+    schedule();
+    broadcast();
+  }, Math.max(0, p.until - Date.now()));
+  const m = state.mode;
+  if (m.kind === 'guided' && m.until !== null) tickTimer = setTimeout(() => {
+    const before = state;
+    step({ type: 'TICK', at: Date.now() });
+    if (state !== before) record({ event: 'tick', source: 'system', requested: 'TICK' }, before);
     schedule();
     broadcast();
   }, Math.max(0, m.until - Date.now()));
 }
 
-function control(action: string, value: unknown) {
-  const v = String(value ?? '');
-  const note = (what: string) => record({ source: 'wizard', requested: what, intent: what, arg: v, before: describe(state.mode), after: describe(state.mode), injected: false, noiseMode: false });
+function control(action: string, v: string) {
+  const ctl = (what: string, extra: Partial<LogEntry> = {}) => record({ event: 'control', source: 'wizard', requested: what, arg: v, ...extra });
   switch (action) {
-    case 'inject': meta.injectArmed = !meta.injectArmed; note(meta.injectArmed ? 'INJECT_ARMED' : 'INJECT_DISARMED'); break;
-    case 'noise': meta.noiseLeft = meta.noiseLeft ? 0 : NOISE_INPUTS; note(meta.noiseLeft ? 'NOISE_ON' : 'NOISE_OFF'); break;
-    case 'processing': meta.processing = !meta.processing; break;
-    case 'auto': meta.autoMode = !meta.autoMode; note(meta.autoMode ? 'AUTO_ON' : 'AUTO_OFF'); break;
+    case 'inject': meta.injectArmed = !meta.injectArmed; ctl(meta.injectArmed ? 'INJECT_ARMED' : 'INJECT_DISARMED'); break;
+    case 'noise': meta.noiseLeft = meta.noiseLeft ? 0 : NOISE_INPUTS; ctl(meta.noiseLeft ? 'NOISE_ON' : 'NOISE_OFF'); break;
+    case 'slow': meta.slowNext = !meta.slowNext; ctl(meta.slowNext ? 'SLOW_ON' : 'SLOW_OFF'); break;
     case 'participant':
-      if (!/^P[0-9]$/.test(v)) return;
-      meta.participant = v; newSession(); note('SESSION_START'); break;
+      if (!/^P[0-5]$/.test(v)) return false;
+      meta.participant = v; newSession(); ctl('SESSION_START'); break;
     case 'task':
-      if (v && !/^T[1-6]$/.test(v)) return;
-      note(v ? 'TASK_START' : 'TASK_END'); meta.task = v; break;
-    case 'reset': {
-      const before = describe(state.mode);
-      state = initialState(); meta.injectArmed = false; meta.noiseLeft = 0; meta.processing = false;
-      schedule();
-      record({ source: 'wizard', requested: 'RESET', intent: 'RESET', arg: '', before, after: describe(state.mode), injected: false, noiseMode: false });
+      if (v && !/^T[1-6]$/.test(v)) return false;
+      if (v) { meta.task = v; ctl('TASK_START'); } else { ctl('TASK_END'); meta.task = ''; } // beide Zeilen tragen die Aufgabe
+    case 'note': {
+      const text = v.trim();
+      if (!text || text.length > 500) return false;
+      // Notiz hängt am letzten Eintrag der Sitzung; ohne Eintrag ein eigener (Plan #10)
+      const last = log.length > session.start ? log[log.length - 1] : undefined;
+      if (last) { last.note = last.note ? `${last.note} | ${text}` : text; save(); }
+      else record({ event: 'note', source: 'wizard', requested: 'NOTE', note: text });
       break;
     }
+    case 'reset': {
+      const before = state;
+      state = initialState(); pendingInfo = null;
+      meta.injectArmed = false; meta.noiseLeft = 0; meta.slowNext = false;
+      schedule();
+      record({ event: 'control', source: 'wizard', requested: 'RESET' }, before);
+      break;
+    }
+    default: return false;
   }
+  return true;
+}
+
+// Prüft eine Eingabe gegen Plan 4 (Vertrauensgrenze: alles aus dem Netz)
+function validInput(m: { intent?: unknown; arg?: unknown; source?: unknown }): boolean {
+  if (!INTENTS.includes(m.intent as Intent) || !SOURCES.includes(m.source as InputSource)) return false;
+  if (m.intent === 'UNKNOWN' && m.source !== 'wizard-voice') return false;
+  if (m.intent === 'GOTO') return Number.isInteger(m.arg) && (m.arg as number) >= 1 && (m.arg as number) <= STEP_COUNT;
+  if (m.intent === 'QUANTITY') return typeof m.arg === 'string' && !!ingredient(m.arg);
+  return m.arg === undefined;
 }
 
 // ---------- WebSocket ----------
-const wss = new WebSocketServer({ noServer: true });
+const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
 const message = () => JSON.stringify({ type: 'state', state, meta, now: Date.now(), logCount: log.length });
 function broadcast() { const m = message(); for (const c of wss.clients) c.send(m); }
 
 wss.on('connection', (ws: WebSocket) => {
   ws.send(message());
+  ws.on('error', (err) => console.warn('WebSocket-Fehler:', err.message)); // z. B. Nachricht > maxPayload; ohne Handler stürzt der Server ab
   ws.on('message', (raw) => {
-    let msg: { type?: string; intent?: string; arg?: string | number; source?: string; action?: string; value?: unknown };
+    let msg: { type?: unknown; intent?: unknown; arg?: unknown; source?: unknown; action?: unknown; value?: unknown };
     try { msg = JSON.parse(String(raw)); } catch { return; }
-    if (msg.type === 'intent' && INTENTS.includes(msg.intent as Intent) && SOURCES.includes(msg.source as never)) {
-      apply(msg.intent as Intent, msg.arg, msg.source as (typeof SOURCES)[number]);
-    } else if (msg.type === 'control' && typeof msg.action === 'string') {
-      control(msg.action, msg.value);
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'input' && validInput(msg)) {
+      input(msg.intent as Intent, msg.arg as string | number | undefined, msg.source as InputSource);
+    } else if (msg.type === 'control' && typeof msg.action === 'string' && (msg.value === undefined || typeof msg.value === 'string')) {
+      if (!control(msg.action, msg.value ?? '')) return;
     } else return;
     broadcast();
   });
@@ -117,7 +183,7 @@ wss.on('connection', (ws: WebSocket) => {
 
 // ---------- HTTP ----------
 const certDir = path.join(ROOT, 'certs');
-const tls = fs.existsSync(path.join(certDir, 'cert.pem')) && fs.existsSync(path.join(certDir, 'key.pem'))
+const tls = !NO_STATIC && fs.existsSync(path.join(certDir, 'cert.pem')) && fs.existsSync(path.join(certDir, 'key.pem'))
   ? { cert: fs.readFileSync(path.join(certDir, 'cert.pem')), key: fs.readFileSync(path.join(certDir, 'key.pem')) }
   : null;
 
@@ -145,7 +211,7 @@ const handler = (req: http.IncomingMessage, res: http.ServerResponse) => {
     res.end('﻿' + csv()); // BOM, damit Excel Umlaute richtig liest
     return;
   }
-  if (vite) vite.middlewares(req, res); else serveStatic(req, res);
+  if (vite) vite.middlewares(req, res); else if (NO_STATIC) res.writeHead(404).end(); else serveStatic(req, res);
 };
 const server = tls ? https.createServer(tls, handler) : http.createServer(handler);
 
@@ -157,16 +223,17 @@ server.on('upgrade', (req, socket, head) => {
 if (DEV) {
   const { createServer } = await import('vite');
   vite = await createServer({ root: ROOT, server: { middlewareMode: true, hmr: { server } }, appType: 'spa' });
-} else if (!fs.existsSync(path.join(DIST, 'index.html'))) {
+} else if (!NO_STATIC && !fs.existsSync(path.join(DIST, 'index.html'))) {
   console.error('dist/ fehlt – bitte «npm start» verwenden (baut zuerst).');
   process.exit(1);
 }
 
-server.listen(PORT, '0.0.0.0', () => {
+server.listen(PORT, NO_STATIC ? '127.0.0.1' : '0.0.0.0', () => {
   const proto = tls ? 'https' : 'http';
   const ips = Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i!.address);
   console.log(`\nKochassistent läuft (${DEV ? 'Entwicklung' : 'Testbetrieb'}, ${tls ? 'HTTPS' : 'HTTP – ohne PWA/Wake Lock auf dem iPad'})`);
-  console.log(`  Wizard (Laptop):  ${proto}://localhost:${PORT}/wizard`);
-  for (const ip of ips) console.log(`  Tablet:           ${proto}://${ip}:${PORT}/tablet`);
-  console.log(`  Log-Datei:        ${path.relative(ROOT, session.file)}\n`);
+  const port = (server.address() as { port: number }).port; // PORT=0 → freier Port (Tests)
+  console.log(`  Wizard (Laptop):  ${proto}://localhost:${port}/wizard`);
+  for (const ip of ips) console.log(`  Tablet:           ${proto}://${ip}:${port}/tablet`);
+  console.log(`  Log-Datei:        ${session.file}\n`);
 });
