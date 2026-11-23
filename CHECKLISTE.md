@@ -1,0 +1,94 @@
+# Checkliste fürs Team – Kochassistent (Wizard-of-Oz)
+
+Was automatisch geprüft ist und was ihr selbst prüfen müsst. Details zu allem: `README.md`.
+
+**Automatisch geprüft (Stand v2):**
+- 103 Tests grün (Reducer, Server, Rezeptdaten) (`npm test`)
+- Build fehlerfrei
+- Testaufgaben T1–T6 je per Sprache (Wizard), nur Touch und nur Tastatur, im Chrome ohne Fenster: 18/18 Durchläufe bestanden (`npm run e2e`)
+- PWA im Laptop-Chrome installierbar
+
+**Nicht automatisch prüfbar:** alles unten.
+
+---
+
+## 1. Einmalig einrichten (jedes Teammitglied mit Laptop)
+
+- [ ] Node.js ≥ 22.18 installiert (`node -v`)
+- [ ] Repository klonen, dann `npm install`
+- [ ] `npm start` startet ohne Fehler und zeigt die Adressen für Wizard und Tablet
+- [ ] Wizard auf dem Laptop öffnen: `http://localhost:5173/wizard`
+- [ ] Laptop und Tablet im selben Netz (am besten Handy-Hotspot)
+- [ ] Tablet öffnet die vom Server ausgegebene Tablet-Adresse
+  - Die IP ändert sich mit jedem Netz.
+  - Bei Problemen: macOS-Firewall für `node` erlauben (README › Fehlerbehebung).
+- [ ] Optional für PWA und «Bildschirm bleibt an» auf dem iPad: HTTPS mit mkcert nach README einrichten
+  - **Nie** `rootCA-key.pem` weitergeben.
+
+## 2. Inhalt
+
+- [ ] `src/data/recipe.json` durch das Rezept aus unserem Dialogskript ersetzen
+  - Aktuell steht dort ein Beispiel «Rotes Curry».
+  - `npm test` prüft danach, ob die Daten zusammenpassen.
+- [ ] `public/noise.mp3` ablegen, z. B. eine lizenzfreie Küchenaufnahme
+- [ ] Im Wizard «Küchenlärm abspielen» testen
+
+## 3. Auf dem echten Gerät prüfen
+
+- [ ] **iPad bzw. Android-Tablet im Querformat:**
+  - Nichts ist abgeschnitten.
+  - Die Touch-Leiste ist komplett sichtbar.
+  - Die Rückfrage-Dialoge passen auf den Bildschirm.
+- [ ] **Touch mit nassen bzw. bemehlten Fingern:** Treffen die Buttons zuverlässig?
+- [ ] **Lesbarkeit aus ca. 1 m** (Abstand Arbeitsfläche–Tablet):
+  - Schritttext
+  - Modus-Anzeige
+  - graue Zeile «So kannst du fragen» (18 px, eher klein)
+- [ ] **Sprachausgabe:**
+  - Vor dem Test «Tippe hier, um zu beginnen» antippen.
+  - Klingt die Stimme verständlich (de-CH bzw. de-DE)?
+  - Lautstärke im Raum, Stummschalter aus
+- [ ] **Küchenlärm:** Lautstärke so einstellen, dass er realistisch stört, aber die Sprachausgabe noch hörbar ist
+- [ ] **Antwortgefühl:** Wirken 1 s Verarbeitung und 3 s «langsame Antwort» glaubwürdig?
+  - Anpassbar in `src/config.ts`
+- [ ] **Bildschirm bleibt an:** Geht das Tablet während eines langen Schritts nicht in den Ruhezustand?
+  - Ohne HTTPS: Auto-Sperre am Tablet von Hand ausschalten.
+
+## 4. Barrierefreiheit (für Aufgabe 4)
+
+- [ ] **VoiceOver (iPad):**
+  - Werden Quittungen angesagt?
+  - Landet der Fokus in der Beenden- bzw. Mengen-Rückfrage?
+  - Sind alle Buttons verständlich benannt?
+- [ ] **TalkBack (Android):** dasselbe
+- [ ] **Externe Tastatur am Tablet:**
+  - Pfeiltasten, Leertaste, R, F, Z, U, J/N, Esc
+  - Tab/Enter
+- [ ] Bewegung reduzieren (Systemeinstellung) aktiv: Die Touch-Leiste blinkt nicht mehr.
+
+## 5. Probelauf als Team (vor der ersten Testperson)
+
+- [ ] Eine Person ist Testperson, eine spielt den Wizard. Alle sechs Aufgaben einmal durchspielen:
+  - T1: Schritt 1→4 mit eingespieltem Erkennungsfehler und Korrektur
+  - T2: Mengen Kokosmilch/Currypaste, dazu einmal «Wie viel davon?» (Wizard-Taste W)
+  - T3: Lärm-Modus → Touch-Hinweis → per Touch weiter
+  - T4: Pause und Fortsetzen
+  - T5: «Führ mich» → «Bereit für Schritt X?» bestätigen → «Selbst steuern»
+  - T6: Beenden → Nein, dann Beenden → Ja
+- [ ] **Wizard-Reaktion:** Schafft der Wizard es, schnell genug zu klicken?
+  - Kürzel stehen unten im Wizard.
+  - Bei Unklarem: X «Nicht verstanden» drücken und eine Notiz erfassen.
+- [ ] **Log:** Nach dem Probelauf «Log als CSV» herunterladen und in Excel öffnen.
+  - Umlaute korrekt?
+  - Teilnehmer und Aufgabe in jeder Zeile?
+- [ ] Sitzt der Wizard-Laptop so, dass die Testperson ihn nicht sieht?
+
+## 6. Vor jeder Testsitzung
+
+- [ ] `npm start`, Tablet-Adresse öffnen, «Tippe hier, um zu beginnen» antippen
+- [ ] Im Wizard «Reset auf Rezeptanfang» (zweimal klicken)
+- [ ] Teilnehmer-ID wählen (P0–P5). Damit beginnt eine neue Log-Datei.
+- [ ] Je Aufgabe «▶ Tn starten» bzw. «■ beenden» klicken
+- [ ] Nach der Sitzung: CSV herunterladen, `logs/`-Ordner sichern
+  - Keine Namen, keine Audioaufnahmen
+- [ ] Beim Auswerten beachten: **Die Störungen testen die Interaktion; sie sagen nichts über echte Fehlerraten aus.**

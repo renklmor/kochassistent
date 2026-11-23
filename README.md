@@ -5,7 +5,9 @@ Sprachbasierte, berührungsfreie Rezeptbedienung. Die Spracherkennung spielt ein
 synchronisiert. Kein Login, keine Datenbank, keine Cloud, keine echte Spracherkennung.
 
 | Ansicht | Gerät | URL |
-|---|---|---|
+|Was das Team vor den Tests selbst prüfen muss: **[CHECKLISTE.md](CHECKLISTE.md)**.
+
+---|---|---|
 | `/tablet` | iPad quer (Testperson) | `http(s)://<laptop-ip>:5173/tablet` |
 | `/wizard` | Laptop (für die Testperson nicht sichtbar) | `http(s)://localhost:5173/wizard` |
 
