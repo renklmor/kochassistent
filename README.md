@@ -25,6 +25,63 @@ Kein Login, keine Datenbank, keine Cloud, keine echte Spracherkennung: bewusst s
 
 Checkliste des Teams vor den Tests: **[CHECKLISTE.md](CHECKLISTE.md)**.
 
+## Screenshots
+
+| Tablet (Testperson) | Wizard-Steuerpult (Laptop) |
+|---|---|
+| ![Tablet-Ansicht: Schritt 2 von 7 mit Zutaten und Steuerleiste](docs/screenshot-tablet.png) | ![Wizard: Intent-Tasten, Schrittwahl, Mengenabfragen, Testsitzung](docs/screenshot-wizard.png) |
+
+## Aufbau
+
+```
+ Tablet (/tablet)  ◄──WebSocket──►  Node-Server  ◄──WebSocket──►  Wizard (/wizard)
+  zeigt state an                    hält state,                     sendet Intents
+  liest vor (TTS)                   wendet Reducer an,              («weiter», «wie viel …?»)
+                                    Uhr/Timer, CSV-Log
+```
+
+- **Eine Zustandsmaschine für alles:** `src/logic/machine.ts` ist ein reiner Reducer
+  `(state, intent) → state`. Server, Tablet und Wizard nutzen denselben Code; der Server ist die
+  einzige Quelle der Wahrheit und verteilt jeden neuen Zustand an alle Clients.
+- **Spracheingabe als Schnittstelle:** `src/speech/types.ts` definiert Ein- und Ausgabe. Heute
+  liefert der Wizard die Intents (`WizardInput`); eine echte Spracherkennung liesse sich später
+  dahinter einhängen, ohne Tablet oder Logik zu ändern.
+- **Darstellung getrennt vom Zustand:** `TabletView.tsx` ist rein (Props → JSX), `Tablet.tsx`
+  kümmert sich um Sync, Tastatur, Ton und Wake Lock.
+
+```
+docs/plan/                 Auftrag v2 und Systemplan (Übergangstabelle = Spezifikation)
+src/main.tsx               Routen /tablet, /wizard (und /mockup nur im Dev-Modus)
+src/styles.css             alle Styles (Farben WCAG AA)
+src/logic/machine.ts       Zustandsmaschine (reiner Reducer) – von Tablet, Wizard und Server genutzt
+src/logic/machine.test.ts  Tests: jede Intent-Zeile, jede Regel, jeder Grenzfall
+src/config.ts              alle Zeiten
+src/data/recipe.json       Rezept (Beispiel)
+src/sync.ts                WebSocket-Verbindung zum Server
+src/speech/                Schnittstellen (types.ts), SpeechInput (WizardInput), SpeechOutput (BrowserTTS)
+src/tablet/Tablet.tsx      Tablet: Sync, Ton, Tasten, Wake Lock
+src/tablet/TabletView.tsx  Tablet-Darstellung (rein, Props → JSX)
+src/tablet/Mockup.tsx      feste Zustände für /mockup?s=1..6
+src/wizard/Wizard.tsx      Wizard-Steuerpult
+server/index.ts            HTTP(S) + WebSocket, Zustand, Verarbeitung, Störungen, Uhr, Log
+server/server.test.ts      startet den Server im Testbetrieb und prüft ihn per WebSocket
+scripts/e2e.mjs            End-to-End T1–T6 × Sprache/Touch/Tastatur (headless Chrome)
+public/                    Manifest, Service Worker, Icons (noise.mp3 selbst ablegen)
+```
+
+## Testen
+
+```bash
+npm install
+npm test                             # Unit-Tests: Reducer (jede Intent-Regel, Grenzfälle) + Server per WebSocket
+npm run build                        # Typprüfung (tsc) + Produktions-Build
+npm start                            # Server starten, dann in einem zweiten Terminal:
+npm run e2e -- http://localhost:5173 # End-to-End: Testaufgaben T1–T6 je per Sprache, Touch und Tastatur (headless Chrome)
+```
+
+Manuell ausprobieren: `npm start`, dann `http://localhost:5173/tablet` und
+`http://localhost:5173/wizard` in zwei Browserfenstern öffnen und im Wizard «Weiter» drücken.
+
 ---
 
 ## 1. Installation und Start
@@ -335,25 +392,3 @@ Nötige Schritte:
 5. Den Service Worker in der App nicht registrieren (Dateien liegen ohnehin lokal).
 
 ---
-
-## Projektstruktur
-
-```
-docs/plan/                 Auftrag v2 und Systemplan (Übergangstabelle = Spezifikation)
-src/main.tsx               Routen /tablet, /wizard (und /mockup nur im Dev-Modus)
-src/styles.css             alle Styles (Farben WCAG AA)
-src/logic/machine.ts       Zustandsmaschine (reiner Reducer) – von Tablet, Wizard und Server genutzt
-src/logic/machine.test.ts  Tests: jede Intent-Zeile, jede Regel, jeder Grenzfall
-src/config.ts              alle Zeiten
-src/data/recipe.json       Rezept (Beispiel)
-src/sync.ts                WebSocket-Verbindung zum Server
-src/speech/                Schnittstellen (types.ts), SpeechInput (WizardInput), SpeechOutput (BrowserTTS)
-src/tablet/Tablet.tsx      Tablet: Sync, Ton, Tasten, Wake Lock
-src/tablet/TabletView.tsx  Tablet-Darstellung (rein, Props → JSX)
-src/tablet/Mockup.tsx      feste Zustände für /mockup?s=1..6
-src/wizard/Wizard.tsx      Wizard-Steuerpult
-server/index.ts            HTTP(S) + WebSocket, Zustand, Verarbeitung, Störungen, Uhr, Log
-server/server.test.ts      startet den Server im Testbetrieb und prüft ihn per WebSocket
-scripts/e2e.mjs            End-to-End T1–T6 × Sprache/Touch/Tastatur (headless Chrome)
-public/                    Manifest, Service Worker, Icons (noise.mp3 selbst ablegen)
-```
