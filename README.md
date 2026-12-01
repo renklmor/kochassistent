@@ -1,15 +1,29 @@
-# Kochassistent – Medium-Fidelity-Prototyp (ZHAW NUI, Design Lab 3)
+# Kochassistent – Wizard-of-Oz-Prototyp für sprachgesteuertes Kochen
 
-Sprachbasierte, berührungsfreie Rezeptbedienung. Die Spracherkennung spielt ein Teammitglied
-(Wizard-of-Oz). Tablet und Wizard sind über einen kleinen Node-Server auf dem Laptop live
-synchronisiert. Kein Login, keine Datenbank, keine Cloud, keine echte Spracherkennung.
+Sprachbasierte, berührungsfreie Rezeptbedienung für die Küche: Wer mit nassen oder schmutzigen
+Händen kocht, navigiert per Sprache durch die Schritte, fragt Mengen ab und startet Timer.
+Für Usability-Tests übernimmt ein Teammitglied die Spracherkennung (Wizard-of-Oz). Tablet und
+Wizard-Steuerpult sind über einen kleinen Node-Server live synchronisiert.
+
+Medium-Fidelity-Prototyp aus dem Modul *Natural User Interfaces* (ZHAW, Design Lab 3, 2026).
+
+**Highlights**
+
+- **React 19 + TypeScript + Vite**, Node-Server mit WebSockets (`ws`), läuft ohne Build-Schritt direkt als TypeScript
+- **Zentrale Zustandsmaschine** als reiner Reducer (`src/logic/machine.ts`), Server ist die einzige Quelle der Wahrheit
+- **Tests:** über 100 Unit-Tests für Reducer und Server (Vitest) plus End-to-End-Lauf aller Testaufgaben (T1–T6) per Sprache, Touch und Tastatur im headless Chrome
+- **Barrierefreiheit:** vollständig per Tastatur bedienbar, mit VoiceOver-Unterstützung, respektiert «Bewegung reduzieren»
+- **PWA:** offlinefähig per Service Worker, Bildschirm bleibt dank Wake Lock an
+- Session-Logs als CSV für die Auswertung der Tests
+
+Kein Login, keine Datenbank, keine Cloud, keine echte Spracherkennung: bewusst schlank für den Test.
 
 | Ansicht | Gerät | URL |
-|Was das Team vor den Tests selbst prüfen muss: **[CHECKLISTE.md](CHECKLISTE.md)**.
-
----|---|---|
-| `/tablet` | iPad quer (Testperson) | `http(s)://<laptop-ip>:5173/tablet` |
+|---|---|---|
+| `/tablet` | Tablet quer (Testperson) | `http(s)://<laptop-ip>:5173/tablet` |
 | `/wizard` | Laptop (für die Testperson nicht sichtbar) | `http(s)://localhost:5173/wizard` |
+
+Checkliste des Teams vor den Tests: **[CHECKLISTE.md](CHECKLISTE.md)**.
 
 ---
 
