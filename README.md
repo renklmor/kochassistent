@@ -1,4 +1,4 @@
-# Kochassistent – Wizard-of-Oz-Prototyp für sprachgesteuertes Kochen
+# Kochassistent (WIP) – Wizard-of-Oz-Prototyp für sprachgesteuertes Kochen
 
 Sprachbasierte, berührungsfreie Rezeptbedienung für die Küche: Wer mit nassen oder schmutzigen
 Händen kocht, navigiert per Sprache durch die Schritte, fragt Mengen ab und startet Timer.
