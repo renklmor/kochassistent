@@ -1,5 +1,5 @@
 import type { SpeechInput, OnIntent, SpeechEvents } from './types.ts';
-import { matchIntent } from '../logic/keywords.ts';
+import { matchIntent, type Context } from '../logic/keywords.ts';
 
 /* Web Speech API hat keine TS-Typen in lib.dom */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -17,6 +17,9 @@ export class WebSpeechInput implements SpeechInput {
   private lang = 'de-CH';
   private failures = 0;
   private restart: ReturnType<typeof setTimeout> | undefined;
+  // aktuelles Rezept und Rezeptliste (ändern sich zur Laufzeit), für Zutaten-, Schritt- und Rezeptwörter
+  private readonly context: () => Context;
+  constructor(context: () => Context = () => ({})) { this.context = context; }
 
   start(onIntent: OnIntent, ev: SpeechEvents = {}) {
     if (!Recognition) { ev.onState?.('nicht verfügbar'); return; }
@@ -32,7 +35,7 @@ export class WebSpeechInput implements SpeechInput {
         const text: string = e.results[i][0].transcript.trim().slice(0, 200);
         if (!e.results[i].isFinal) { ev.onInterim?.(text); continue; }
         if (!text) continue;
-        const m = matchIntent(text);
+        const m = matchIntent(text, this.context());
         onIntent(m.intent, m.arg, text);
       }
     };

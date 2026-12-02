@@ -1,5 +1,5 @@
 // Service Worker: cacht nur die App-Hülle. Zustand und Log kommen immer live vom Server (WebSocket).
-const CACHE = 'kochassistent-v2'; // bei jeder Version hochzählen: alter Cache wird beim Aktivieren gelöscht
+const CACHE = 'kochassistent-v3'; // bei jeder Version hochzählen: alter Cache wird beim Aktivieren gelöscht
 const SHELL = ['/tablet', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-180.png'];
 
 self.addEventListener('install', (e) => {

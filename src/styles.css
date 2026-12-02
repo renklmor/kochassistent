@@ -102,13 +102,22 @@ button.big { font-size: 1.6rem; padding: 18px 40px; }
 .touchbar.highlight button { animation: pulse 1s ease-in-out 3; outline: 4px solid var(--blue); outline-offset: 2px; }
 @keyframes pulse { 50% { transform: scale(1.04); } }
 
+/* Rezeptauswahl, Timer, Alarm */
+.recipes { list-style: none; padding: 0; margin: 0 0 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.recipes button { width: 100%; min-height: 88px; font-size: 1.4rem; }
+.statusbar .timer { flex-direction: row; gap: 12px; min-height: 56px; font-variant-numeric: tabular-nums; background: var(--blue-bg); color: var(--blue-fg); }
+.statusbar .timer .btn-hint { color: var(--blue-fg); }
+.timer-start { margin-top: 16px; }
+.alarm { position: absolute; left: 40px; right: 40px; top: 24px; z-index: 5; padding: 24px 32px; border-radius: 20px; font-size: 2rem; font-weight: 700;
+  background: var(--red-bg); color: var(--red-fg); box-shadow: 0 0 0 4px var(--red), 0 12px 40px #0003; animation: pulse 1s ease-in-out 3; pointer-events: none; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   button:active { transform: none; }
 }
 
 /* ---------- Wizard (Laptop) ---------- */
-.wizard { display: grid; grid-template-columns: minmax(320px, 1fr) 2fr; grid-template-areas: "mirror controls" "session controls" "session disturb" "keys keys"; align-items: start; gap: 12px; padding: 12px; font-size: 1rem; }
+.wizard { display: grid; grid-template-columns: minmax(320px, 1fr) 2fr; grid-template-areas: "mirror controls" "session controls" "session disturb" "import import" "keys keys"; align-items: start; gap: 12px; padding: 12px; font-size: 1rem; }
 .wizard .controls { grid-area: controls; } .wizard .session { grid-area: session; } .wizard .disturb { grid-area: disturb; }
 .wizard .panel { background: var(--card); border: 2px solid var(--line); border-radius: 12px; padding: 12px 16px; }
 .wizard .panel h2 { font-size: 1.2rem; }
@@ -136,3 +145,9 @@ button.big { font-size: 1.6rem; padding: 18px 40px; }
 .wizard .note-form { margin-top: 12px; align-items: end; }
 .wizard .note { display: grid; gap: 4px; flex: 1; }
 .wizard .note input { font: inherit; padding: 8px; min-height: 48px; border: 2px solid var(--line); border-radius: 10px; }
+.wizard .import { grid-area: import; }
+.wizard .import summary { cursor: pointer; } .wizard .import summary h2 { display: inline; }
+.wizard .import form { display: grid; gap: 10px; margin-top: 10px; }
+.wizard .import label { display: grid; gap: 4px; }
+.wizard .import input, .wizard .import textarea { font: inherit; padding: 8px; border: 2px solid var(--line); border-radius: 10px; }
+.wizard .import button { justify-self: start; min-height: 48px; }

@@ -1,0 +1,21 @@
+{
+  "_hinweis": "Beispielrezept – weitere Rezepte als JSON-Datei in diesen Ordner legen oder im Wizard importieren",
+  "title": "Linsensuppe",
+  "servings": 4,
+  "ingredients": [
+    { "id": "linsen", "name": "rote Linsen", "amount": 250, "unit": "g" },
+    { "id": "zwiebel", "name": "Zwiebel", "amount": 1, "unit": "Stück" },
+    { "id": "karotten", "name": "Karotten", "amount": 2, "unit": "Stück" },
+    { "id": "oel", "name": "Olivenöl", "amount": 2, "unit": "Esslöffel" },
+    { "id": "bouillon", "name": "Gemüsebouillon", "amount": 1, "unit": "Liter" },
+    { "id": "zitrone", "name": "Zitrone", "amount": 0.5, "unit": "Stück" },
+    { "id": "salz", "name": "Salz und Pfeffer", "amount": null, "unit": "nach Belieben" }
+  ],
+  "steps": [
+    { "text": "Zwiebel und Karotten fein würfeln.", "durationSec": 300, "ingredients": ["zwiebel", "karotten"] },
+    { "text": "Öl erhitzen, Zwiebel und Karotten fünf Minuten andünsten.", "durationSec": 300, "ingredients": ["oel", "zwiebel", "karotten"] },
+    { "text": "Linsen kurz abspülen, dazugeben und mit der Bouillon ablöschen.", "durationSec": 120, "ingredients": ["linsen", "bouillon"] },
+    { "text": "Zugedeckt zwanzig Minuten köcheln lassen, bis die Linsen zerfallen.", "durationSec": 1200, "ingredients": ["linsen"] },
+    { "text": "Fein pürieren, mit Zitronensaft, Salz und Pfeffer abschmecken.", "durationSec": 180, "ingredients": ["zitrone", "salz"] }
+  ]
+}

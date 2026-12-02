@@ -24,6 +24,10 @@ Was automatisch geprüft ist und was ihr selbst prüfen müsst. Details zu allem
 2. Mikrofon-Demo mit echter Stimme im Vorführraum proben (Abschnitt 3b)
 3. Rezept aus dem Dialogskript eintragen (Abschnitt 2), sonst zeigt die Demo das Beispiel «Rotes Curry»
 
+**Neu in v3 (Branch `v3-rezepte`):** mehrere Rezepte (`recipes/`), Rezeptwahl per Sprache/Touch/Wizard,
+Import per Link oder eingefügtem Text, Küchentimer, Zutatenliste per Sprache. T1–T6 unverändert
+(E2E 92/92), Log mit Spalte `recipe`. Zu prüfen: Abschnitt 7 unten.
+
 **Nicht automatisch prüfbar:** alles unten. Erledigtes mit `[x]` abhaken und pushen.
 
 ---
@@ -117,3 +121,16 @@ Was automatisch geprüft ist und was ihr selbst prüfen müsst. Details zu allem
 - [ ] Nach der Sitzung: CSV herunterladen, `logs/`-Ordner sichern
   - Keine Namen, keine Audioaufnahmen
 - [ ] Beim Auswerten beachten: **Die Störungen testen die Interaktion; sie sagen nichts über echte Fehlerraten aus.**
+
+## 7. Neu in v3 (Rezepte, Import, Timer)
+
+- [ ] Vor jeder Testsitzung: Wizard › «Rezept» steht auf **Rotes Curry** (T1–T6 sind dafür geschrieben)
+- [ ] Mikrofon-Demo: «Zutaten», «schliessen», «Timer», «Timer 5 Minuten», «wie lange noch?», «Timer stopp»,
+      «andere Rezepte», «Rezept zwei», «Linsensuppe kochen» – was wird falsch verstanden?
+- [ ] Timer-Alarm im Raum hörbar? (Sprachausgabe; das Tablet piept nicht)
+- [ ] Ein echtes Rezept per Link importieren (z. B. Fooby/Swissmilk) und im Tablet durchklicken:
+  - Stimmen Schritte, Mengen und Einheiten?
+  - Geschätzte Schrittdauer und Zutaten pro Schritt bei Bedarf in `recipes/<name>.json` korrigieren, Server neu starten
+- [ ] Rezepte fürs Team teilen: `git add recipes/` und pushen
+- [ ] VoiceOver: Rezeptauswahl, Timer-Button in der Statusleiste und der Alarm werden angesagt
+

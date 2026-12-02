@@ -6,14 +6,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { reduce, initialState, describe, ingredient, INTENTS, STEP_COUNT, type State, type Intent, type MachineEvent } from '../src/logic/machine.ts';
-import { MIC_PROCESS_MS, NOISE_INPUTS, PROCESS_MS, SLOW_PROCESS_MS } from '../src/config.ts';
+import { reduce, initialState, describe, ingredient, nextTick, INTENTS, type State, type Intent, type MachineEvent } from '../src/logic/machine.ts';
+import { catalog, getRecipe } from '../src/logic/recipe.ts';
+import { MIC_PROCESS_MS, NOISE_INPUTS, PROCESS_MS, SLOW_PROCESS_MS, TIMER_MAX_MIN } from '../src/config.ts';
+import { importRecipe, loadRecipes } from './recipes.ts';
 
 const DEV = process.argv.includes('--dev');
 const NO_STATIC = process.argv.includes('--no-static'); // Testbetrieb: nur WebSocket + CSV, kein dist/ nötig
 const PORT = Number(process.env.PORT ?? 5173);
 const ROOT = path.resolve(import.meta.dirname, '..');
 const LOG_DIR = process.env.LOG_DIR ?? path.join(ROOT, 'logs');
+const RECIPE_DIR = process.env.RECIPE_DIR ?? path.join(ROOT, 'recipes');
+for (const p of loadRecipes(RECIPE_DIR)) console.warn('Rezept übersprungen:', p);
 const SOURCES = ['wizard-voice', 'mic-voice', 'touch', 'keyboard'] as const;
 type InputSource = (typeof SOURCES)[number];
 // Sprache = Wizard-Klick oder echtes Mikrofon: beide laufen über Verarbeitung und Störungen
@@ -30,6 +34,7 @@ let pendingInfo: { source: InputSource; requested: Intent; injected: boolean; no
 type LogEntry = {
   time: string; participant: string; task: string; event: string; source: Source; requested: string; intent: string;
   arg: string; before: string; after: string; injected: boolean; noiseMode: boolean; delayMs: number; note: string; transcript: string;
+  recipe: string; // ID des Rezepts nach dem Ereignis
 };
 const log: LogEntry[] = [];
 let session = { file: '', start: 0 };
@@ -49,12 +54,12 @@ function record(e: Rec, before: State = state) {
   log.push({
     time: new Date().toISOString(), participant: meta.participant, task: meta.task,
     intent: e.requested, arg: '', before: describe(before.mode), after: describe(state.mode),
-    injected: false, noiseMode: false, delayMs: 0, note: '', transcript: '', ...e,
+    injected: false, noiseMode: false, delayMs: 0, note: '', transcript: '', recipe: state.recipe.id, ...e,
   });
   save();
 }
 
-const CSV_COLS = ['time', 'participant', 'task', 'event', 'source', 'requested', 'intent', 'arg', 'before', 'after', 'injected', 'noiseMode', 'delayMs', 'note', 'transcript'] as const;
+const CSV_COLS = ['time', 'participant', 'task', 'event', 'source', 'requested', 'intent', 'arg', 'before', 'after', 'injected', 'noiseMode', 'delayMs', 'note', 'transcript', 'recipe'] as const; // neue Spalten nur hinten anfügen (Auswertungen)
 // Führendes ' verhindert, dass Excel Zellen wie «=…» als Formel ausführt
 const cell = (v: unknown) => { const t = String(v); return `"${(/^[=+\-@\t\r]/.test(t) ? "'" + t : t).replace(/"/g, '""')}"`; };
 const csv = () => [CSV_COLS.join(','), ...log.map((e) => CSV_COLS.map((c) => cell(e[c])).join(','))].join('\n');
@@ -93,7 +98,7 @@ function input(intent: Intent, arg: string | number | undefined, source: InputSo
   schedule();
 }
 
-// Genau zwei Timer, aus dem Zustand abgeleitet: pending.until → PROCESS, guided.until → TICK.
+// Genau zwei Timer, aus dem Zustand abgeleitet: pending.until → PROCESS, nextTick (Führungsmodus/Küchentimer) → TICK.
 let processTimer: NodeJS.Timeout | undefined;
 let tickTimer: NodeJS.Timeout | undefined;
 function schedule() {
@@ -109,14 +114,14 @@ function schedule() {
     schedule();
     broadcast();
   }, Math.max(0, p.until - Date.now()));
-  const m = state.mode;
-  if (m.kind === 'guided' && m.until !== null) tickTimer = setTimeout(() => {
+  const due = nextTick(state);
+  if (due !== null) tickTimer = setTimeout(() => {
     const before = state;
     step({ type: 'TICK', at: Date.now() });
     if (state !== before) record({ event: 'tick', source: 'system', requested: 'TICK' }, before);
     schedule();
     broadcast();
-  }, Math.max(0, m.until - Date.now()));
+  }, Math.max(0, due - Date.now()));
 }
 
 function control(action: string, v: string) {
@@ -141,9 +146,18 @@ function control(action: string, v: string) {
       else record({ event: 'note', source: 'wizard', requested: 'NOTE', note: text });
       break;
     }
+    case 'recipe': { // Wizard wählt das Rezept vor der Sitzung (beginnt in der Übersicht)
+      const r = getRecipe(v);
+      if (!r) return false;
+      const before = state;
+      state = initialState(r); pendingInfo = null;
+      schedule();
+      record({ event: 'control', source: 'wizard', requested: 'RECIPE' }, before);
+      break;
+    }
     case 'reset': {
       const before = state;
-      state = initialState(); pendingInfo = null;
+      state = initialState(state.recipe); pendingInfo = null;
       meta.injectArmed = false; meta.noiseLeft = 0; meta.slowNext = false;
       schedule();
       record({ event: 'control', source: 'wizard', requested: 'RESET' }, before);
@@ -160,14 +174,17 @@ function validInput(m: { intent?: unknown; arg?: unknown; source?: unknown; tran
   if (m.intent === 'UNKNOWN' && !isVoice(m.source as InputSource)) return false;
   // Erkannter Wortlaut nur vom Mikrofon, kurz
   if (m.transcript !== undefined && (m.source !== 'mic-voice' || typeof m.transcript !== 'string' || m.transcript.length > 200)) return false;
-  if (m.intent === 'GOTO') return Number.isInteger(m.arg) && (m.arg as number) >= 1 && (m.arg as number) <= STEP_COUNT;
-  if (m.intent === 'QUANTITY') return typeof m.arg === 'string' && !!ingredient(m.arg);
+  const int = (max: number) => Number.isInteger(m.arg) && (m.arg as number) >= 1 && (m.arg as number) <= max;
+  if (m.intent === 'GOTO') return int(state.recipe.steps.length);
+  if (m.intent === 'QUANTITY') return typeof m.arg === 'string' && !!ingredient(m.arg, state.recipe);
+  if (m.intent === 'SELECT_RECIPE') return int(catalog().length) || (typeof m.arg === 'string' && !!getRecipe(m.arg));
+  if (m.intent === 'TIMER') return m.arg === undefined || int(TIMER_MAX_MIN);
   return m.arg === undefined;
 }
 
 // ---------- WebSocket ----------
 const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
-const message = () => JSON.stringify({ type: 'state', state, meta, now: Date.now(), logCount: log.length });
+const message = () => JSON.stringify({ type: 'state', state, meta, catalog: catalog(), now: Date.now(), logCount: log.length });
 function broadcast() { const m = message(); for (const c of wss.clients) c.send(m); }
 
 wss.on('connection', (ws: WebSocket) => {
@@ -209,6 +226,28 @@ function serveStatic(req: http.IncomingMessage, res: http.ServerResponse) {
   fs.createReadStream(file).pipe(res);
 }
 
+// Rezept-Import (Wizard): nur JSON-Body – ein Formular einer fremden Seite kann so nicht ohne CORS-Freigabe posten.
+const IMPORT_MAX_BYTES = 4_000_000;
+function postRecipe(req: http.IncomingMessage, res: http.ServerResponse) {
+  const reply = (status: number, body: object) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify(body)); };
+  if (!String(req.headers['content-type']).startsWith('application/json')) { reply(415, { error: 'Nur JSON.' }); return; }
+  let size = 0;
+  const chunks: Buffer[] = [];
+  req.on('data', (c: Buffer) => { size += c.length; if (size > IMPORT_MAX_BYTES) { reply(413, { error: 'Zu gross.' }); req.destroy(); } else chunks.push(c); });
+  req.on('end', async () => {
+    if (size > IMPORT_MAX_BYTES) return;
+    let body: { text?: unknown; url?: unknown };
+    try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')) ?? {}; } catch { reply(400, { error: 'Kein gültiges JSON.' }); return; }
+    try {
+      const r = await importRecipe(RECIPE_DIR, body);
+      if (typeof r === 'string') { reply(400, { error: r }); return; }
+      record({ event: 'control', source: 'wizard', requested: 'IMPORT', arg: r.id });
+      broadcast();
+      reply(200, { id: r.id, title: r.title, steps: r.steps.length, ingredients: r.ingredients.length });
+    } catch (err) { console.error('Import fehlgeschlagen:', err); reply(500, { error: 'Speichern fehlgeschlagen.' }); }
+  });
+}
+
 let vite: { middlewares: (req: http.IncomingMessage, res: http.ServerResponse) => void } | undefined;
 const handler = (req: http.IncomingMessage, res: http.ServerResponse) => {
   if (req.url?.startsWith('/api/log.csv')) {
@@ -216,6 +255,7 @@ const handler = (req: http.IncomingMessage, res: http.ServerResponse) => {
     res.end('﻿' + csv()); // BOM, damit Excel Umlaute richtig liest
     return;
   }
+  if (req.url === '/api/recipes' && req.method === 'POST') { postRecipe(req, res); return; }
   if (vite) vite.middlewares(req, res); else if (NO_STATIC) res.writeHead(404).end(); else serveStatic(req, res);
 };
 const server = tls ? https.createServer(tls, handler) : http.createServer(handler);

@@ -1,7 +1,7 @@
 // Tablet-Container: Sync, Sprachausgabe, Tastenkürzel, Wake Lock. Die Darstellung steckt in TabletView.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSync, useServerNow } from '../sync.ts';
-import { RECIPE, initialState, type Mode } from '../logic/machine.ts';
+import { initialState, type State } from '../logic/machine.ts';
 import { ACK_MS } from '../config.ts';
 import { BrowserTTS } from '../speech/BrowserTTS.ts';
 import { WizardInput } from '../speech/WizardInput.ts';
@@ -38,7 +38,6 @@ export function Tablet() {
   const [micState, setMicState] = useState<MicState>('aus');
   const [heard, setHeard] = useState<{ text: string; at: number } | null>(null);
   const [speaking, setSpeaking] = useState(false);
-  const [showIngredients, setShowIngredients] = useState(false);
   const speakingRef = useRef(false);
   const tts = useMemo(() => new BrowserTTS((on) => { speakingRef.current = on; setSpeaking(on); }), []);
   const wake = useWakeLock(ready);
@@ -51,9 +50,11 @@ export function Tablet() {
   const inputRef = useRef<SpeechInput | null>(null);
   const sendRef = useRef(send);
   sendRef.current = send;
+  const dataRef = useRef(data);
+  dataRef.current = data;
   useEffect(() => {
     if (!ready) return;
-    const input: SpeechInput = useMic ? new WebSpeechInput() : new WizardInput();
+    const input: SpeechInput = useMic ? new WebSpeechInput(() => ({ recipe: dataRef.current?.state.recipe, catalog: dataRef.current?.catalog })) : new WizardInput();
     inputRef.current = input;
     input.start((intent, arg, transcript) => {
       setHeard({ text: transcript, at: Date.now() });
@@ -74,24 +75,29 @@ export function Tablet() {
   }, [sayAt, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Tastenkürzel (Plan 3.6a): in Rückfragen gelten J/N/Esc als Antworten
-  const modeRef = useRef<Mode>(s.mode);
-  modeRef.current = s.mode;
+  const stateRef = useRef<State>(s);
+  stateRef.current = s;
   const actRef = useRef(act);
   actRef.current = act;
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-      const m = modeRef.current;
+      const st = stateRef.current;
+      const m = st.mode;
       const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      const a = (i: Parameters<Act>[0]) => () => actRef.current(i, 'keyboard');
-      const dialog = m.kind === 'confirmCancel' || m.kind === 'clarify';
+      const a = (i: Parameters<Act>[0], arg?: number) => () => actRef.current(i, 'keyboard', arg);
+      const dialog = m.kind === 'confirmCancel' || m.kind === 'clarify' || m.kind === 'choose';
       const map: Record<string, () => void> = {
         ArrowRight: a('NEXT'), ArrowLeft: a('BACK'), r: a('REPEAT'), u: a('UNDO'), j: a('YES'), n: a('NO'),
         ' ': a(m.kind === 'paused' ? 'RESUME' : 'PAUSE'),
         f: a(m.kind === 'guided' ? 'GUIDE_OFF' : 'GUIDE_ON'),
-        Escape: a(dialog ? 'NO' : 'CANCEL'),
-        z: () => setShowIngredients((v) => !v),
+        Escape: a(dialog ? 'NO' : st.list ? 'CLOSE' : 'CANCEL'),
+        z: a(st.list ? 'CLOSE' : 'INGREDIENTS'),
+        t: a(st.timer ? 'TIMER_STOP' : 'TIMER'),
+        a: a('RECIPES'),
       };
+      // Rezeptauswahl: Ziffer = Rezept n
+      if (m.kind === 'choose' && /^[1-9]$/.test(k) && Number(k) <= m.options.length) map[k] = a('SELECT_RECIPE', Number(k));
       if (!map[k]) return;
       e.preventDefault(); // Leertaste: kein Scrollen und kein zusätzlicher Button-Klick
       map[k]();
@@ -106,7 +112,7 @@ export function Tablet() {
     return (
       <main className="tablet splash">
         <h1>Kochassistent</h1>
-        <p>{RECIPE.title}</p>
+        <p>{s.recipe.title}</p>
         <button type="button" className="primary big" autoFocus onClick={() => { tts.speak(' '); setReady(true); }}>
           Tippe hier, um zu beginnen
         </button>
@@ -127,6 +133,6 @@ export function Tablet() {
   return (
     <TabletView s={s} now={now} connected={connected} speaking={speaking} wake={wake}
       mic={useMic ? micState : undefined} heard={heard && Date.now() - heard.at < ACK_MS ? heard.text : ''}
-      showIngredients={showIngredients} toggleIngredients={() => setShowIngredients((v) => !v)} act={act} />
+      recipeCount={data?.catalog.length} act={act} />
   );
 }

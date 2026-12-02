@@ -1,10 +1,11 @@
 // Tests gegen docs/plan/system-plan.md, Abschnitt 3 (Tabelle 3.4, Uhr 3.5, Hinweise 3.6, Punkte #n aus 3.7).
 import { describe as group, it, expect } from 'vitest';
 import {
-  reduce, initialState, describe, hints, stepSpeech, STEP_COUNT, HINT_TEXT, RECIPE,
+  reduce, initialState, describe, hints, stepSpeech, nextTick, STEP_COUNT, HINT_TEXT, RECIPE,
   type State, type MachineEvent, type Intent, type Mode,
 } from './machine.ts';
-import { UNDO_MS, GUIDE_WAIT_MS, PROCESS_MS, READ_MS_PER_CHAR, TIME_FACTOR } from '../config.ts';
+import { addRecipe, catalog, validateRecipe, type Recipe } from './recipe.ts';
+import { UNDO_MS, GUIDE_WAIT_MS, PROCESS_MS, READ_MS_PER_CHAR, TIME_FACTOR, TIMER_MAX_MIN } from '../config.ts';
 
 let clock = 1_000_000;
 const T = () => (clock += 100);
@@ -581,5 +582,133 @@ group('Rezeptdaten', () => {
     expect(ids).toEqual(expect.arrayContaining(['kokosmilch', 'currypaste']));
     for (const s of RECIPE.steps) for (const id of s.ingredients) expect(ids).toContain(id);
     for (const id of RECIPE.clarifyFallback) expect(ids).toContain(id);
+  });
+});
+
+// ---------- Erweiterung v3: Zutatenliste, Timer, Rezeptauswahl (Plan 3.4, Zeilen «v3») ----------
+const SUPPE = validateRecipe({
+  title: 'Testsuppe', servings: 2,
+  ingredients: [{ name: 'Wasser', amount: 1, unit: 'l' }, { name: 'Salz', amount: null, unit: '' }],
+  steps: [{ text: 'Wasser kochen.', durationSec: 60, ingredients: ['wasser'] }, { text: 'Salzen.', durationSec: 10, ingredients: ['salz'] }],
+}, 'testsuppe') as Recipe;
+addRecipe(SUPPE);
+const NO_CHOOSE: State[] = [self(3), guided(3, 'working', 9e12), proposing(3), paused(self(3))];
+
+group('v3 Zutatenliste (INGREDIENTS / CLOSE)', () => {
+  it('öffnet die Liste, Modus bleibt; im Schritt werden dessen Zutaten gesprochen', () => {
+    const r = run(self(6), inp('INGREDIENTS'));
+    expect(r.list).toBe(true);
+    expect(d(r)).toBe('self(6)');
+    expect(r.say?.text).toBe('Für Schritt 6 brauchst du 400 ml Kokosmilch, 1 Stück Zwiebel und 1 Stück rote Peperoni.');
+    expect(run(initialState(), inp('INGREDIENTS')).say?.text).toMatch(/^Du brauchst 400 ml Kokosmilch, .* und 1 Handvoll Thai-Basilikum\.$/);
+  });
+  it('CLOSE schliesst; ohne offene Liste abgelehnt', () => {
+    expect(run(self(2), inp('INGREDIENTS'), inp('CLOSE')).list).toBe(false);
+    unchanged(self(2), inp('CLOSE'));
+  });
+  it('bleibt bei Menge/Wiederholen offen, schliesst bei Modusänderung', () => {
+    const open = run(self(2), inp('INGREDIENTS'));
+    expect(run(open, inp('QUANTITY', 'zwiebel')).list).toBe(true);
+    expect(run(open, inp('REPEAT')).list).toBe(true);
+    expect(run(open, inp('NEXT')).list).toBe(false);
+  });
+  it('in Rückfragen = Frage', () => {
+    asks(confirmAt(self(3)), inp('INGREDIENTS'), CONFIRM_Q);
+    asks(confirmAt(self(3)), inp('TIMER'), CONFIRM_Q);
+  });
+});
+
+group('v3 Timer', () => {
+  it('Timer n Minuten: läuft unabhängig vom Modus, auch in Pause', () => {
+    const r = run(self(2), inp('TIMER', 10, 1000));
+    expect(r.timer).toEqual({ until: 1000 + 600_000, label: 'von 10 Minuten' });
+    expect(r.say?.text).toBe('Timer gestellt: 10 Minuten.');
+    const p = run(r, inp('PAUSE', undefined, 2000), inp('NEXT', undefined, 3000));
+    expect(p.timer?.until).toBe(601_000);
+  });
+  it('ohne Minuten = Dauer des aktuellen Schritts (mit TIME_FACTOR); ausserhalb eines Schritts abgelehnt', () => {
+    expect(run(self(6), inp('TIMER', undefined, 0)).timer).toEqual({ until: 600 * 1000 * TIME_FACTOR, label: 'für Schritt 6' });
+    const r = run(initialState(), inp('TIMER'));
+    expect(r.timer).toBeNull();
+    expect(r.feedback?.kind).toBe('info');
+  });
+  it('ungültige Minuten abgelehnt', () => {
+    for (const k of [0, TIMER_MAX_MIN + 1, 2.5]) unchanged(self(2), inp('TIMER', k));
+  });
+  it('TICK nach Ablauf: Alarm, Timer weg, Modus bleibt', () => {
+    const r = run(self(2), inp('TIMER', 1, 0));
+    expect(nextTick(r)).toBe(60_000);
+    expect(run(r, { type: 'TICK', at: 59_999 }).timer).not.toBeNull();
+    const a = run(r, { type: 'TICK', at: 60_000 });
+    expect(a.timer).toBeNull();
+    expect(a.feedback?.kind).toBe('alarm');
+    expect(a.say?.text).toBe('Der Timer von 1 Minute ist abgelaufen!');
+    expect(d(a)).toBe('self(2)');
+  });
+  it('nextTick: früherer Zeitpunkt aus Führungsmodus und Timer', () => {
+    expect(nextTick(guided(2, 'working', 5000))).toBe(5000);
+    expect(nextTick(run(guided(2, 'working', 9e12), inp('TIMER', 1, 0)))).toBe(60_000);
+    expect(nextTick(self(2))).toBeNull();
+  });
+  it('TIMER_LEFT / TIMER_STOP; ohne Timer abgelehnt', () => {
+    const r = run(self(2), inp('TIMER', 5, 0));
+    expect(run(r, inp('TIMER_LEFT', undefined, 60_000)).say?.text).toBe('Timer von 5 Minuten: noch 4 Minuten.');
+    expect(run(r, inp('TIMER_LEFT', undefined, 230_500)).say?.text).toBe('Timer von 5 Minuten: noch 1 Minute 10 Sekunden.');
+    expect(run(r, inp('TIMER_STOP')).timer).toBeNull();
+    unchanged(self(2), inp('TIMER_STOP'));
+    unchanged(self(2), inp('TIMER_LEFT'));
+  });
+  it('lässt das Rückgängig-Fenster offen', () => {
+    const r = run(self(2), voice('NEXT', undefined, 0));
+    expect(run(r, inp('TIMER', 3, 1500)).undo).not.toBeNull();
+  });
+  it('RESET stoppt den Timer', () => {
+    expect(run(self(2), inp('TIMER', 3), { type: 'RESET', at: T() }).timer).toBeNull();
+  });
+});
+
+group('v3 Rezeptauswahl (RECIPES / SELECT_RECIPE / choose)', () => {
+  const idx = () => catalog().findIndex((c) => c.id === 'testsuppe') + 1;
+  it('RECIPES aus Übersicht/Ende/Abbruch → choose mit Liste; zurück mit NO/BACK/CLOSE', () => {
+    for (const s0 of [initialState(), finished, cancelled(3)]) {
+      const c = run(s0, inp('RECIPES'));
+      expect(c.mode.kind).toBe('choose');
+      expect(c.say?.text).toMatch(/^Welches Rezept\? 1: Rotes Curry\./);
+      for (const i of ['NO', 'BACK', 'CLOSE', 'CANCEL'] as const) expect(run(c, inp(i)).mode).toBe(s0.mode);
+    }
+  });
+  it('mitten im Kochen abgelehnt (kein Fortschritt geht verloren)', () => {
+    for (const s0 of NO_CHOOSE) for (const e of [inp('RECIPES'), inp('SELECT_RECIPE', 1)]) {
+      const r = run(s0, e);
+      expect(r.mode).toBe(s0.mode);
+      expect(r.recipe).toBe(RECIPE);
+      expect(r.say?.text).toContain('Zuerst das Kochen beenden');
+    }
+  });
+  it('SELECT_RECIPE per Nummer (in choose) oder ID: neues Rezept, Übersicht, alles zurückgesetzt', () => {
+    const c = run(initialState(), inp('RECIPES'));
+    for (const r of [run(c, inp('SELECT_RECIPE', idx())), run(finished, inp('SELECT_RECIPE', 'testsuppe'))]) {
+      expect(r.recipe.id).toBe('testsuppe');
+      expect(d(r)).toBe('start');
+      expect(r.say?.text).toBe('Testsuppe: 2 Schritte, für 2 Personen. Sag «Start», wenn du bereit bist.');
+      expect([r.timer, r.undo, r.quantity, r.list]).toEqual([null, null, null, false]);
+    }
+  });
+  it('neues Rezept gilt für Schritte, Mengen, Hinweise', () => {
+    const r = run(initialState(), inp('SELECT_RECIPE', 'testsuppe'), inp('START'));
+    expect(r.say?.text).toBe('Schritt 1. Wasser kochen.');
+    expect(d(run(r, inp('GOTO', 3)))).toBe('self(1)'); // nur 2 Schritte
+    expect(run(r, inp('QUANTITY', 'salz')).say?.text).toBe('Salz: nach Belieben.');
+    expect(d(run(r, inp('NEXT'), inp('NEXT')))).toBe('finished');
+    expect(hints(run(initialState(), inp('SELECT_RECIPE', 'testsuppe')), 0)).toEqual(['start', 'führ mich', 'wie viel Wasser?']);
+    expect(run(r, { type: 'RESET', at: T() }).recipe.id).toBe('testsuppe'); // Reset = Anfang desselben Rezepts
+  });
+  it('unbekanntes Rezept: abgelehnt bzw. in choose Frage wiederholen', () => {
+    unchanged(initialState(), inp('SELECT_RECIPE', 'gibts-nicht'));
+    const c = run(initialState(), inp('RECIPES'));
+    expect(run(c, inp('SELECT_RECIPE', 99)).mode).toBe(c.mode);
+    expect(run(c, inp('NEXT')).feedback?.text).toContain('Bitte antworte: Welches Rezept?');
+    expect(hints(c, 0)).toEqual(['Rezept 1', 'Rezept 2', 'zurück']);
+    expect(run(c, inp('UNKNOWN')).say?.text).toContain('Welches Rezept?');
   });
 });

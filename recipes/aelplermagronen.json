@@ -1,0 +1,24 @@
+{
+  "_hinweis": "Beispielrezept – weitere Rezepte als JSON-Datei in diesen Ordner legen oder im Wizard importieren",
+  "title": "Älplermagronen",
+  "servings": 4,
+  "clarifyFallback": ["kartoffeln", "magronen", "rahm"],
+  "ingredients": [
+    { "id": "kartoffeln", "name": "Kartoffeln", "amount": 400, "unit": "g" },
+    { "id": "magronen", "name": "Magronen", "amount": 300, "unit": "g" },
+    { "id": "zwiebeln", "name": "Zwiebeln", "amount": 2, "unit": "Stück" },
+    { "id": "butter", "name": "Butter", "amount": 2, "unit": "Esslöffel" },
+    { "id": "rahm", "name": "Rahm", "amount": 2, "unit": "dl" },
+    { "id": "milch", "name": "Milch", "amount": 1, "unit": "dl" },
+    { "id": "kaese", "name": "Bergkäse, gerieben", "amount": 150, "unit": "g" },
+    { "id": "apfelmus", "name": "Apfelmus", "amount": 4, "unit": "dl" }
+  ],
+  "steps": [
+    { "text": "Kartoffeln schälen und in kleine Würfel schneiden.", "durationSec": 300, "ingredients": ["kartoffeln"] },
+    { "text": "Kartoffeln und Magronen zusammen in Salzwasser etwa zwölf Minuten weich kochen.", "durationSec": 720, "ingredients": ["kartoffeln", "magronen"] },
+    { "text": "Zwiebeln in Ringe schneiden und in der Butter goldbraun braten.", "durationSec": 600, "ingredients": ["zwiebeln", "butter"] },
+    { "text": "Rahm und Milch in einer Pfanne aufkochen.", "durationSec": 180, "ingredients": ["rahm", "milch"] },
+    { "text": "Kartoffeln und Magronen abgiessen, mit der Rahmmilch und dem Käse mischen.", "durationSec": 180, "ingredients": ["magronen", "rahm", "kaese"] },
+    { "text": "Mit den Zwiebeln belegen und mit Apfelmus servieren.", "durationSec": 60, "ingredients": ["zwiebeln", "apfelmus"] }
+  ]
+}

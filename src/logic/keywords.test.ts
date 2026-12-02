@@ -1,5 +1,6 @@
 import { it, expect } from 'vitest';
 import { matchIntent } from './keywords.ts';
+import type { CatalogEntry } from './recipe.ts';
 
 it.each([
   ['Weiter', 'NEXT'], ['Nächster Schritt', 'NEXT'], ['Ja, weiter', 'NEXT'], ['Zurück', 'BACK'], ['Vorheriger Schritt', 'BACK'],
@@ -29,4 +30,32 @@ it('Zutaten: mit «wie viel» und als Antwort auf die Rückfrage', () => {
   expect(matchIntent('Wie viel Öl?')).toEqual({ intent: 'QUANTITY', arg: 'oel' });
   expect(matchIntent('Wie viele Zwiebeln?')).toEqual({ intent: 'QUANTITY', arg: 'zwiebel' });
   expect(matchIntent('wie viel Reis')).toEqual({ intent: 'QUANTITY', arg: 'reis' });
+});
+
+it('Zutatenliste, Timer', () => {
+  for (const [t, i] of [['Zutaten', 'INGREDIENTS'], ['Was brauche ich?', 'INGREDIENTS'], ['Zeig mir die Zutaten', 'INGREDIENTS'],
+    ['Schliessen', 'CLOSE'], ['Liste zu', 'CLOSE'], ['Zutaten ausblenden', 'CLOSE'],
+    ['Timer', 'TIMER'], ['Timer für diesen Schritt', 'TIMER'], ['Timer stopp', 'TIMER_STOP'], ['Timer aus', 'TIMER_STOP'],
+    ['Wie lange noch?', 'TIMER_LEFT'], ['Wie lange läuft der Timer noch', 'TIMER_LEFT']] as const) expect(matchIntent(t).intent, t).toBe(i);
+  expect(matchIntent('Stell einen Timer auf 10 Minuten')).toEqual({ intent: 'TIMER', arg: 10 });
+  expect(matchIntent('Wecker zwanzig Minuten')).toEqual({ intent: 'TIMER', arg: 20 });
+  expect(matchIntent('Timer eine halbe Stunde')).toEqual({ intent: 'TIMER', arg: 30 });
+  expect(matchIntent('Timer 2 Stunden')).toEqual({ intent: 'TIMER', arg: 120 });
+});
+
+it('Rezepte: nur mit «Rezept» oder Titel – keine Kollision mit Schritt/Zutat-Zahlen', () => {
+  const catalog: CatalogEntry[] = [{ id: 'rotes-curry', title: 'Rotes Curry' }, { id: 'linsensuppe', title: 'Linsensuppe' }, { id: 'aelplermagronen', title: 'Älplermagronen' }];
+  const m = (t: string) => matchIntent(t, { catalog });
+  expect(m('Andere Rezepte').intent).toBe('RECIPES');
+  expect(m('Welche Rezepte gibt es?').intent).toBe('RECIPES');
+  expect(m('Rezept zwei')).toEqual({ intent: 'SELECT_RECIPE', arg: 2 });
+  expect(m('Rezept Nummer 3')).toEqual({ intent: 'SELECT_RECIPE', arg: 3 });
+  expect(m('Rezept 9').intent).toBe('UNKNOWN');
+  expect(m('Schritt zwei')).toEqual({ intent: 'GOTO', arg: 2 });
+  expect(m('Ich möchte Linsensuppe kochen')).toEqual({ intent: 'SELECT_RECIPE', arg: 'linsensuppe' });
+  expect(m('Linsensuppe')).toEqual({ intent: 'SELECT_RECIPE', arg: 'linsensuppe' });
+  expect(m('Älplermagronen bitte')).toEqual({ intent: 'SELECT_RECIPE', arg: 'aelplermagronen' });
+  expect(m('Kochen beenden').intent).toBe('CANCEL');
+  expect(m('Mach weiter').intent).toBe('NEXT');
+  expect(m('Wie viel Kokosmilch?')).toEqual({ intent: 'QUANTITY', arg: 'kokosmilch' }); // Zutat schlägt Titel nicht
 });

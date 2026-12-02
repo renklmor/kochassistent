@@ -172,6 +172,36 @@ Querschnittsregeln:
   Schritt (self und guided), GOTO ungültig, TICK nach beliebig langer Zeit (schaltet nie weiter als
   bis `proposing`).
 
+### 3.4b Erweiterung v3: Zutatenliste, Timer, Rezeptauswahl
+
+Neu im Zustand: `recipe` (das aktuelle Rezept, Standard «Rotes Curry»), `list` (Zutatenliste offen),
+`timer: { until, label } | null`, Modus `choose(options, resumeTo)`. T1–T6 bleiben unverändert: Sie
+beginnen in `start` mit dem Standardrezept und benutzen keinen der neuen Intents.
+
+| Intent \ Zustand | start | self(n) / guided(n, …) | paused | clarify, confirmCancel | choose | finished, cancelled |
+|---|---|---|---|---|---|---|
+| INGREDIENTS | Liste auf, alle Zutaten sprechen | Liste auf, Zutaten des Schritts sprechen (ohne: alle) | wie links | Frage | Frage | Liste auf, alle Zutaten |
+| CLOSE | Liste offen: zu; sonst – | dito | dito | Frage | → resumeTo | dito |
+| TIMER(min) 1…180 | Timer min | Timer min | Timer min | Frage | Frage | Timer min |
+| TIMER (ohne min) | – («Wie lange?») | Timer = Dauer(n)·TIME_FACTOR | wie links | Frage | Frage | – |
+| TIMER_STOP / TIMER_LEFT | Timer läuft: stoppen / Restzeit sagen; sonst – | dito | dito | Frage | Frage | dito |
+| RECIPES | ≥ 2 Rezepte: choose(r = start) | – («Zuerst das Kochen beenden») | – (dito) | Frage | Frage | choose(r) |
+| SELECT_RECIPE(k \| id) | Rezept laden → start | – («Zuerst das Kochen beenden») | – (dito) | Frage | gültig: Rezept laden → start; sonst Frage | Rezept laden → start |
+| NO / BACK / CANCEL | (wie 3.4) | (wie 3.4) | (wie 3.4) | (wie 3.4) | → resumeTo | (wie 3.4) |
+| alle anderen | (wie 3.4) | (wie 3.4) | (wie 3.4) | (wie 3.4) | Frage («Welches Rezept? 1: …») | (wie 3.4) |
+
+Regeln:
+- **Liste** bleibt bei Intents ohne Modusänderung offen (Menge, Wiederholen, Timer) und schliesst bei
+  jeder Modusänderung (wie die Mengen-Einblendung).
+- **Timer** läuft unabhängig vom Modus weiter, auch in Pause, Rückfragen und nach dem Beenden
+  (Küchenrealität: der Topf kocht weiter). Neuer TIMER ersetzt den laufenden. Er lässt das
+  Rückgängig-Fenster offen. RESET und Rezeptwechsel stoppen ihn.
+- **Rezept laden** (SELECT_RECIPE, Wizard-Steuerung `recipe`) = Anfangszustand des neuen Rezepts:
+  Timer, Liste, Menge, Rückgängig zurückgesetzt. Mitten im Kochen nie, damit kein Fortschritt
+  verloren geht. RESET bleibt beim aktuellen Rezept.
+- **SELECT_RECIPE(k)** zählt in `choose` in dessen Liste, sonst im aktuellen Katalog.
+- **UNKNOWN in choose** hängt die Rezeptfrage an (wie bei clarify/confirmCancel).
+
 ### 3.5 Führungsmodus-Uhr (TICK)
 
 | Zustand | Bedingung | Folgezustand | Ausgabe |
@@ -180,6 +210,7 @@ Querschnittsregeln:
 | guided(n, working) | jetzt ≥ until | guided(n, proposing, until = null) | «Bereit für Schritt n+1?» bzw. am Ende «Bist du mit dem letzten Schritt fertig?» |
 | guided(n, proposing) | – | bleibt (wartet immer auf Bestätigung) | – |
 | alle anderen | – | bleibt | – |
+| (jeder Zustand) | Timer läuft und jetzt ≥ timer.until | Modus bleibt, `timer = null` | «Der Timer … ist abgelaufen!», Feedback `alarm` (assertiv, 15 s sichtbar) |
 
 reading-Dauer = Länge des Vorlesetexts × `READ_MS_PER_CHAR` (Schätzung, im README als Grenze).
 
@@ -280,11 +311,26 @@ Nach der Plan-Prüfung ergänzt (Befunde der Prüfung):
 { type: 'control', action: 'noise' }                           // Lärm-Modus 2 Eingaben / aus
 { type: 'control', action: 'slow' }                            // nächste Eingabe 3 s / aus
 { type: 'control', action: 'note', value: string }             // Freitext, max. 500 Zeichen
+{ type: 'control', action: 'recipe', value: string }           // Rezept-ID aus dem Katalog → Übersicht (v3)
 ```
+
+Rezept-Import (v3, nur Wizard) über HTTP, weil Seitenquelltexte grösser als 4 KB sind:
+`POST /api/recipes` mit `Content-Type: application/json` (sonst 415) und Body `{ url }` oder
+`{ text }`, höchstens 4 MB. Antwort `200 { id, title, steps, ingredients }` oder `400 { error }`.
+- `text`: eigenes Rezept-JSON, schema.org/Recipe als JSON-LD oder HTML-Quelltext (die
+  `<script type="application/ld+json">`-Blöcke werden gelesen).
+- `url`: nur http(s), ohne Zugangsdaten, höchstens 3 Weiterleitungen, 8 s, 3 MB. Geprüft wird die
+  IP-Adresse beim Verbindungsaufbau (lookup-Hook), nicht vorher. So hilft weder DNS-Rebinding noch
+  eine Weiterleitung auf eine interne Adresse. Gesperrt: private, Loopback-, Link-Local- und
+  Multicast-Netze (IPv4/IPv6, auch IPv4-in-IPv6).
+- Jedes Ergebnis geht durch `validateRecipe`: Grenzen 60 Schritte, 80 Zutaten, Textlängen, Mengen > 0,
+  Zutat-IDs `[a-z0-9-]`. Gespeichert wird `recipes/<slug>.json`, der Name ist bereinigt und die Datei
+  wird nie überschrieben (`-2`, `-3` …). Das Standardrezept ist nicht ersetzbar.
 
 Der Server prüft jede Nachricht und verwirft alles andere:
 - Intent aus der bekannten Liste, Quelle aus der Liste; UNKNOWN nur mit `wizard-voice` (#21).
-- `arg`: GOTO nur ganze Zahl 1…N, QUANTITY nur bekannte Zutat-ID, sonst kein `arg`.
+- `arg`: GOTO nur ganze Zahl 1…N (N des aktuellen Rezepts), QUANTITY nur Zutat-ID des aktuellen Rezepts,
+  SELECT_RECIPE ganze Zahl 1…Katalog oder bekannte Rezept-ID, TIMER ganze Zahl 1…180 oder ohne, sonst kein `arg`.
 - Steuerung: Teilnehmer `^P[0-5]$`, Aufgabe `^T[1-6]$` oder leer, Notiz String ≤ 500 Zeichen.
 - `ws` mit `maxPayload` 4 KB.
 - CSV: Zellen, die mit `= + - @` beginnen, bekommen ein führendes `'` (Formel-Injection in Excel).
@@ -297,14 +343,15 @@ Der Server prüft jede Nachricht und verwirft alles andere:
 ### Server → alle Clients (nach jeder Änderung)
 
 ```ts
-{ type: 'state', state: State, meta: { participant, task, injectArmed, noiseLeft, slowNext }, now: number, logCount: number }
+{ type: 'state', state: State, meta: { participant, task, injectArmed, noiseLeft, slowNext }, catalog: { id, title }[], now: number, logCount: number }
 ```
 
 `now` = Server-Uhr; Clients berechnen daraus den Uhren-Versatz (Countdown, Ablauf von Quittungen).
 
 ### Server-Timer
 Genau zwei Timer, beide aus dem Zustand abgeleitet und nach jedem Ereignis neu gesetzt:
-`pending.until` → `PROCESS`, `mode.until` (nur guided) → `TICK`.
+`pending.until` → `PROCESS`, `nextTick(state)` = das Frühere aus `mode.until` (nur guided) und
+`timer.until` → `TICK`.
 
 ---
 
@@ -326,6 +373,8 @@ Ein Eintrag pro Ereignis, im Speicher + `logs/<ID>_<Startzeit>.json` pro Sitzung
 | injected, noiseMode | true/false |
 | delayMs | Verarbeitungszeit (1000/3000) bei `heard`/`executed`, sonst 0 |
 | note | Freitext-Notiz des Wizards |
+| transcript | nur Mikrofon: erkannter Wortlaut |
+| recipe | ID des Rezepts nach dem Ereignis (v3; letzte Spalte, damit bestehende Auswertungen weiter passen) |
 
 ---
 

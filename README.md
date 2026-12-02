@@ -80,6 +80,9 @@ Für Vorführungen hört die App selbst zu – echte Spracherkennung des Browser
 3. Sprechen, z. B. «Start», «weiter», «zurück», «nochmal», «wie viel Kokosmilch?», «wie viel
    davon?», «Schritt vier», «Pause», «fortsetzen», «führ mich», «ja», «noch nicht», «selbst
    steuern», «beenden», «nein, zurück». Oben links steht, was die App gehört hat.
+   Ausserdem: «Zutaten» / «was brauche ich?», «schliessen», «Timer» (Dauer des Schritts),
+   «Timer 10 Minuten», «wie lange noch?», «Timer stopp», «andere Rezepte», «Rezept zwei»,
+   «Linsensuppe kochen» (Rezeptwahl nur in der Übersicht, am Ende oder nach dem Beenden).
 4. Optional in einem zweiten Fenster `http://localhost:5173/wizard` öffnen: Störungen einspielen
    oder eingreifen, wenn die Erkennung danebenliegt. Wizard-Klicks und Mikrofon wirken beide.
 
@@ -168,10 +171,34 @@ direkt auflöst.
 | Statusleiste: «Bildschirm: nicht verfügbar» | Ohne HTTPS oder auf älteren iPadOS-Versionen gibt es kein Wake Lock. Dann auf dem iPad Einstellungen › Anzeige & Helligkeit › Automatische Sperre › Nie. |
 | Ein Gerät mit anderer Server-Adresse (z. B. später eine App) | `…/tablet?server=192.168.1.101:5173` öffnen, die Adresse wird gespeichert. |
 
-### Rezept ersetzen
+### Rezepte: Standard, weitere, Import
 
-Alles Inhaltliche steht in `src/data/recipe.json` (aktuell ein **Beispiel**, bitte durch das
-Rezept aus dem Dialogskript ersetzen). Jeder Schritt hat `text`, `durationSec` und
+- **Standardrezept** (für T1–T6): `src/data/recipe.json`. Damit startet der Server immer.
+- **Weitere Rezepte**: je eine JSON-Datei in `recipes/` (gleiches Format, Dateiname = ID), z. B.
+  `recipes/linsensuppe.json`. Der Server lädt den Ordner beim Start; fehlerhafte Dateien werden im
+  Terminal gemeldet und übersprungen. `npm test` prüft alle Dateien im Ordner.
+- **Import im Wizard** (unten «Rezept importieren»): Link zu einer Rezeptseite einfügen (Seiten mit
+  schema.org-Rezept, z. B. Fooby, Swissmilk, Betty Bossi, Chefkoch), oder Seitenquelltext / JSON-LD /
+  eigenes JSON einfügen. Blockiert die Seite den Abruf, die Seite im Browser öffnen, Quelltext
+  (Chrome: Cmd+Alt+U) kopieren und einfügen. Das Rezept landet als neue Datei in `recipes/` (wird nie
+  überschrieben). **Schrittdauer und Zutaten pro Schritt sind geschätzt** – im Tablet prüfen, bei
+  Bedarf die Datei anpassen und den Server neu starten. Mit `git add recipes/` fürs Team teilen.
+- **Rezept wählen**: Wizard › Testsitzung › «Rezept» (setzt auf die Übersicht zurück), oder auf dem
+  Tablet «Andere Rezepte» / sagen «andere Rezepte», «Rezept zwei», «Linsensuppe kochen».
+  Für Usability-Tests T1–T6 immer «Rotes Curry» – jede Log-Zeile hat die Spalte `recipe`.
+
+Format (Felder ausser `title`, `ingredients`, `steps` optional):
+
+```json
+{ "title": "Linsensuppe", "servings": 4,
+  "ingredients": [{ "id": "linsen", "name": "rote Linsen", "amount": 250, "unit": "g" },
+                  { "id": "salz", "name": "Salz", "amount": null, "unit": "nach Belieben" }],
+  "steps": [{ "text": "Linsen 20 Minuten köcheln.", "durationSec": 1200, "ingredients": ["linsen"] }],
+  "clarifyFallback": ["linsen", "salz"] }
+```
+
+Das Standardrezept `src/data/recipe.json` ist aktuell ein **Beispiel** (bitte durch das Rezept aus
+dem Dialogskript ersetzen). Jeder Schritt hat `text`, `durationSec` und
 `ingredients` (IDs aus der Zutatenliste). `clarifyFallback` sind die Zutaten, die «Wie viel
 davon?» ausserhalb eines Schritts anbietet. `npm test` prüft, dass Kokosmilch und Currypaste
 vorhanden sind und es mindestens 7 Schritte gibt.
@@ -180,7 +207,8 @@ vorhanden sind und es mindestens 7 Schritte gibt.
 
 `src/config.ts`: Verarbeitungszeit einer Wizard-Eingabe (1 s, «langsam» 3 s, Mikrofon 0,3 s), Quittung (3 s), Rückgängig-Fenster (5 s), Touch-Hinweis (6 s), Wartezeit nach
 «Noch nicht» (20 s), Verkürzungsfaktor der Schrittdauer (`TIME_FACTOR = 0.1`, also läuft ein
-10-Minuten-Schritt im Test 60 s), geschätzte Vorlesedauer pro Zeichen.
+10-Minuten-Schritt im Test 60 s), geschätzte Vorlesedauer pro Zeichen, längster Timer (180 Min.),
+Anzeigedauer des Timer-Alarms (15 s).
 
 ---
 
@@ -228,7 +256,7 @@ Wizard-Adresse kennt, kann steuern – deshalb im eigenen Hotspot testen.
 ### Log-Format
 
 Pro Ereignis: `time`, `participant`, `task`, `event`, `source`, `requested`, `intent`, `arg`,
-`before`, `after`, `injected`, `noiseMode`, `delayMs`, `note`, `transcript`.
+`before`, `after`, `injected`, `noiseMode`, `delayMs`, `note`, `transcript`, `recipe`.
 
 | Feld | Inhalt |
 |---|---|
@@ -239,6 +267,7 @@ Pro Ereignis: `time`, `participant`, `task`, `event`, `source`, `requested`, `in
 | `delayMs` | Verarbeitungszeit (1000 / 3000) bei `heard` und `executed`, sonst 0 |
 | `note` | Freitext-Notiz des Wizards |
 | `transcript` | nur Mikrofon: was die Spracherkennung wörtlich verstanden hat |
+| `recipe` | ID des Rezepts (z. B. `rotes-curry`); `control` mit `RECIPE` = Wizard hat gewechselt, `IMPORT` = Rezept importiert |
 
 Keine Audioaufnahmen, keine Namen. Enter auf einem fokussierten Button zählt als `keyboard`,
 nicht als `touch`.
@@ -262,8 +291,11 @@ nicht als `touch`.
 | Bildschirm bleibt an | **umgesetzt, falls verfügbar** | Screen Wake Lock API; Status in der Statusleiste |
 | Weckwort («Hey …») | nicht umgesetzt | |
 | Dialekterkennung (Schweizerdeutsch) | nicht umgesetzt | |
-| Timer-Funktionen («Stell einen Timer») | nicht umgesetzt | Der Countdown im Führungsmodus ist kein Küchentimer |
-| Mehrere Rezepte, Portionen umrechnen | nicht umgesetzt | |
+| Küchentimer («Timer 10 Minuten», «Timer» = Schrittdauer) | **umgesetzt** | ein Timer gleichzeitig, läuft auch in Pause weiter; Alarm gesprochen + 15 s sichtbar. «Timer» ohne Minuten nutzt die Schrittdauer × `TIME_FACTOR` |
+| Zutatenliste per Sprache | **umgesetzt** | «Zutaten» öffnet und liest die Zutaten des Schritts vor, «schliessen» schliesst |
+| Mehrere Rezepte, Rezeptwahl per Sprache/Touch/Wizard | **umgesetzt** | nur aus Übersicht, Ende, Abbruch (nie mitten im Kochen) |
+| Rezept-Import (Link, JSON-LD, Seitenquelltext, eigenes JSON) | **umgesetzt, Schätzung** | Schrittdauer und Zutaten pro Schritt werden aus dem Text geschätzt – nach dem Import prüfen |
+| Portionen umrechnen | nicht umgesetzt | bewusst weggelassen (Council: Rechnen, keine Interaktion; ändert alle Mengen) |
 | Unterbrechen der Sprachausgabe durch Sprechen (Barge-in) | nicht umgesetzt | eine neue Eingabe (Wizard, Touch, Tastatur) bricht die laufende Ausgabe aber ab |
 | Native App (Capacitor) | nicht umgesetzt | siehe Abschnitt 6 |
 
@@ -281,6 +313,8 @@ nicht als `touch`.
 | R | Wiederholen |
 | F | Führ mich / Selbst steuern |
 | Z | Zutatenliste ein/aus |
+| T | Timer für den Schritt / Timer stoppen |
+| A | Andere Rezepte (Übersicht, Ende, Abbruch); in der Auswahl 1–9 = Rezept |
 | U | Rückgängig (5 s nach Schrittwechsel per Sprache) |
 | J / N | Ja / Nein (Beenden-Rückfrage, «Bereit für Schritt X?») |
 | Esc | Beenden (in einer Rückfrage: Nein) |
@@ -299,9 +333,13 @@ Jeder Button zeigt seine Taste. Was man sagen kann, steht in der Zeile «So kann
 | N | Noch nicht | C | Beenden |
 | J | Ja | K | Nein |
 | U | Nein, zurück (Rückgängig) | X | **Nicht verstanden** |
-| W | Wie viel davon? (Rückfrage) | 1–9 | Geh zu Schritt n |
+| W | Wie viel davon? (Rückfrage) | 1–9 | Geh zu Schritt n (in der Rezeptauswahl: Rezept n) |
+| Z | Zutaten | Q | Schliessen |
+| M | Timer (Schrittdauer) | O | Timer stopp |
+| L | Wie lange noch? | A | Andere Rezepte |
 
-Mengenabfragen über die Zutaten-Buttons. Kürzel sind inaktiv, solange das Notizfeld fokussiert ist.
+Mengenabfragen über die Zutaten-Buttons, Timer 1/5/10/20 Min. und Rezeptwahl («1: Rotes Curry» …)
+über Buttons. Kürzel sind inaktiv, solange ein Eingabefeld fokussiert ist.
 
 ---
 
@@ -421,10 +459,12 @@ docs/plan/                 Auftrag v2 und Systemplan (Übergangstabelle = Spezif
 src/main.tsx               Routen /tablet, /wizard (und /mockup nur im Dev-Modus)
 src/styles.css             alle Styles (Farben WCAG AA)
 src/logic/machine.ts       Zustandsmaschine (reiner Reducer) – von Tablet, Wizard und Server genutzt
+src/logic/recipe.ts        Rezept-Typ, Prüfung, Bibliothek, Import (JSON / JSON-LD / Seitenquelltext) + recipe.test.ts
 src/logic/keywords.ts      Schlüsselwörter → Intent (Mikrofon-Modus) + keywords.test.ts
 src/logic/machine.test.ts  Tests: jede Intent-Zeile, jede Regel, jeder Grenzfall
 src/config.ts              alle Zeiten
-src/data/recipe.json       Rezept (Beispiel)
+src/data/recipe.json       Standardrezept (Beispiel, T1–T6)
+recipes/                   weitere Rezepte, je eine JSON-Datei (auch Importe)
 src/sync.ts                WebSocket-Verbindung zum Server
 src/speech/                Schnittstellen (types.ts), SpeechInput (WizardInput, WebSpeechInput), SpeechOutput (BrowserTTS)
 src/tablet/Tablet.tsx      Tablet: Sync, Ton, Tasten, Wake Lock
@@ -432,6 +472,7 @@ src/tablet/TabletView.tsx  Tablet-Darstellung (rein, Props → JSX)
 src/tablet/Mockup.tsx      feste Zustände für /mockup?s=1..6
 src/wizard/Wizard.tsx      Wizard-Steuerpult
 server/index.ts            HTTP(S) + WebSocket, Zustand, Verarbeitung, Störungen, Uhr, Log
+server/recipes.ts          Rezeptordner laden/speichern, Import per Link (mit SSRF-Schutz)
 server/server.test.ts      startet den Server im Testbetrieb und prüft ihn per WebSocket
 scripts/e2e.mjs            End-to-End T1–T6 × Sprache/Touch/Tastatur (headless Chrome)
 public/                    Manifest, Service Worker, Icons (noise.mp3 selbst ablegen)

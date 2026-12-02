@@ -11,6 +11,10 @@ let port = 0;
 let ws: WebSocket;
 let last: any; // letzte Zustandsnachricht
 const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'koch-log-'));
+// eigene Kopie des Rezeptordners: Importe im Test landen nicht im Repository
+const recipeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'koch-rezepte-'));
+fs.cpSync(path.resolve(import.meta.dirname, '../recipes'), recipeDir, { recursive: true });
+const importReq = (body: unknown, type = 'application/json') => fetch(`http://localhost:${port}/api/recipes`, { method: 'POST', headers: { 'Content-Type': type }, body: JSON.stringify(body) });
 
 const send = (m: object) => ws.send(JSON.stringify(m));
 const voice = (intent: string, arg?: unknown) => send({ type: 'input', intent, arg, source: 'wizard-voice' });
@@ -30,7 +34,7 @@ const rows = async () => {
 const since = async () => { const r = await rows(); return r.slice(r.map((x) => x.requested).lastIndexOf('RESET') + 1); };
 
 beforeAll(async () => {
-  proc = spawn(process.execPath, ['server/index.ts', '--no-static'], { env: { ...process.env, PORT: '0', LOG_DIR: logDir }, cwd: path.resolve(import.meta.dirname, '..') });
+  proc = spawn(process.execPath, ['server/index.ts', '--no-static'], { env: { ...process.env, PORT: '0', LOG_DIR: logDir, RECIPE_DIR: recipeDir }, cwd: path.resolve(import.meta.dirname, '..') });
   port = await new Promise<number>((resolve, reject) => {
     proc.stdout!.on('data', (d) => { const m = /localhost:(\d+)/.exec(String(d)); if (m) resolve(Number(m[1])); });
     proc.on('exit', (c) => reject(new Error(`Server beendet (${c})`)));
@@ -39,7 +43,7 @@ beforeAll(async () => {
   ws.on('message', (d) => { last = JSON.parse(String(d)); });
   await new Promise((r) => ws.once('open', r));
 }, 15_000);
-afterAll(() => { ws?.close(); proc?.kill(); fs.rmSync(logDir, { recursive: true, force: true }); });
+afterAll(() => { ws?.close(); proc?.kill(); fs.rmSync(logDir, { recursive: true, force: true }); fs.rmSync(recipeDir, { recursive: true, force: true }); });
 beforeEach(async () => { ctl('reset'); await sleep(50); touch('START'); await sleep(50); });
 
 describe('Server', () => {
@@ -186,6 +190,64 @@ describe('Server', () => {
     await new Promise((r) => big.once('close', r));
     expect(proc.exitCode).toBeNull();
     expect((await fetch(`http://localhost:${port}/api/log.csv`)).ok).toBe(true);
+  });
+
+  it('Rezepte: Liste im Zustand, Wizard wählt per Steuerung, Log-Spalte recipe', async () => {
+    expect(last.catalog.map((c: { id: string }) => c.id)).toEqual(expect.arrayContaining(['rotes-curry', 'aelplermagronen', 'linsensuppe']));
+    ctl('recipe', 'gibts-nicht'); // verworfen
+    ctl('recipe', 'linsensuppe');
+    await sleep(100);
+    expect(last.state.recipe.title).toBe('Linsensuppe');
+    expect(last.state.mode.kind).toBe('start');
+    touch('START');
+    touch('GOTO', 5); // Linsensuppe hat 5 Schritte
+    touch('GOTO', 6); // verworfen
+    touch('QUANTITY', 'kokosmilch'); // gibt es hier nicht: verworfen
+    await sleep(100);
+    expect(last.state.mode).toMatchObject({ kind: 'self', step: 5 });
+    const r = await since();
+    expect(r.at(-1)).toMatchObject({ requested: 'GOTO', recipe: 'linsensuppe' });
+    ctl('recipe', 'rotes-curry');
+    await sleep(50);
+    expect(last.state.recipe.id).toBe('rotes-curry');
+  });
+
+  it('Rezeptwahl per Sprache nur mit gültiger Nummer/ID; Timer-Minuten geprüft', async () => {
+    ctl('reset');
+    await sleep(50);
+    voice('SELECT_RECIPE', 99); // verworfen
+    voice('TIMER', 0); // verworfen
+    await sleep(100);
+    expect(last.state.pending).toBeNull();
+    voice('SELECT_RECIPE', 'aelplermagronen');
+    await processed();
+    expect(last.state.recipe.id).toBe('aelplermagronen');
+    touch('TIMER', 2);
+    await sleep(50);
+    expect(last.state.timer.label).toBe('von 2 Minuten');
+    ctl('recipe', 'rotes-curry');
+    await sleep(50);
+  });
+
+  it('Import: JSON-LD speichern (nie überschreiben), Fehler, Grenzen, keine internen Adressen', async () => {
+    const ld = { '@type': 'Recipe', name: 'Rotes Curry', recipeIngredient: ['1 Ei', '100 g Mehl'], recipeInstructions: 'Ei und Mehl mischen.' };
+    const ok = await importReq({ text: JSON.stringify(ld) });
+    expect(ok.status).toBe(200);
+    const d = await ok.json();
+    expect(d).toMatchObject({ id: 'rotes-curry-2', title: 'Rotes Curry', steps: 1, ingredients: 2 }); // Standardrezept bleibt
+    expect(JSON.parse(fs.readFileSync(path.join(recipeDir, 'rotes-curry-2.json'), 'utf8')).steps[0].ingredients).toEqual(['ei', 'mehl']);
+    await sleep(50);
+    expect(last.catalog.some((c: { id: string }) => c.id === 'rotes-curry-2')).toBe(true);
+    expect((await since()).at(-1)).toMatchObject({ event: 'control', requested: 'IMPORT', arg: 'rotes-curry-2' });
+
+    expect((await importReq({ text: 'nur Text' })).status).toBe(400);
+    expect((await importReq({ text: 'x' }, 'text/plain')).status).toBe(415);
+    for (const url of ['http://127.0.0.1:1/x', `http://localhost:${port}/api/log.csv`, 'http://[::1]/', 'http://169.254.169.254/latest', 'file:///etc/passwd']) {
+      const r = await importReq({ url });
+      expect(r.status, url).toBe(400);
+      expect((await r.json()).error, url).toMatch(/lokalen Netz|Nur http/);
+    }
+    expect(proc.exitCode).toBeNull();
   });
 
   // läuft zuletzt: setzt Teilnehmer und Aufgabe (Reset setzt die bewusst nicht zurück)

@@ -22,5 +22,5 @@ export function Mockup() {
   const i = Math.min(SCENES.length, Math.max(1, Number(new URLSearchParams(location.search).get('s')) || 1)) - 1;
   const [title, s, now] = SCENES[i];
   document.title = `Mockup ${i + 1}: ${title}`;
-  return <TabletView s={s} now={now} connected speaking={false} wake="aktiv" showIngredients={false} toggleIngredients={() => {}} act={() => {}} />;
+  return <TabletView s={s} now={now} connected speaking={false} wake="aktiv" act={() => {}} />;
 }
