@@ -2,7 +2,7 @@
 // Kein React, keine Uhr: die Zeit kommt immer im Event (event.at, ms Server-Zeit).
 // Das aktuelle Rezept steht im Zustand (state.recipe); nur SELECT_RECIPE/RECIPES lesen die Rezeptbibliothek.
 // Spezifikation: docs/plan/system-plan.md, Abschnitt 3 (Verweise #n = Punkt in 3.7, [x] = Regel D x).
-import { UNDO_MS, GUIDE_WAIT_MS, TIME_FACTOR, READ_MS_PER_CHAR, TIMER_MAX_MIN } from '../config.ts';
+import { UNDO_MS, GUIDE_WAIT_MS, TIME_FACTOR, READ_MS_PER_CHAR, TIMER_MAX_MIN, TIMER_MAX_COUNT } from '../config.ts';
 import { DEFAULT_RECIPE, catalog, getRecipe, type CatalogEntry, type Ingredient, type Recipe } from './recipe.ts';
 
 export type { Recipe, Ingredient, CatalogEntry };
@@ -42,7 +42,7 @@ export type MachineEvent =
 
 export type Pending = { intent: Intent; arg?: Arg; word: string; since: number; until: number };
 export type Feedback = { kind: 'progress' | 'ack' | 'info' | 'error' | 'hint' | 'alarm'; text: string; at: number };
-export type Timer = { until: number; label: string };
+export type Timer = { no: number; until: number; label: string }; // no = Nummer zum Ansprechen («Timer 2 stopp»)
 
 export interface State {
   recipe: Recipe;
@@ -54,14 +54,14 @@ export interface State {
   quantity: { id: string; at: number } | null; // Mengen-Einblendung
   undo: { to: Mode; until: number } | null; // Rückgängig-Fenster
   list: boolean; // Zutatenliste offen
-  timer: Timer | null; // Küchentimer, läuft unabhängig vom Modus (auch in Pause)
+  timers: Timer[]; // Küchentimer (nach Nummer sortiert), laufen unabhängig vom Modus (auch in Pause)
 }
 
 export const HINT_TEXT = 'Ich verstehe dich gerade schlecht. Du kannst auch auf die Tasten tippen.';
 const CONFIRM_TEXT = 'Kochen wirklich beenden? Sag Ja oder Nein.';
 
 export const initialState = (recipe: Recipe = RECIPE): State => ({
-  recipe, mode: { kind: 'start' }, pending: null, unknownStreak: 0, feedback: null, say: null, quantity: null, undo: null, list: false, timer: null,
+  recipe, mode: { kind: 'start' }, pending: null, unknownStreak: 0, feedback: null, say: null, quantity: null, undo: null, list: false, timers: [],
 });
 
 export const ingredient = (id: string, r: Recipe = RECIPE) => r.ingredients.find((i) => i.id === id);
@@ -93,7 +93,7 @@ function label(m: Mode): string {
   switch (m.kind) {
     case 'start': return 'Rezeptübersicht';
     case 'self': return `Schritt ${m.step}`;
-    case 'guided': return `Schritt ${m.step} (Führungsmodus)`;
+    case 'guided': return `Schritt ${m.step} (automatisch)`;
     case 'paused': return 'Pausiert';
     case 'confirmCancel': return 'Rückfrage Beenden';
     case 'clarify': return 'Rückfrage Menge';
@@ -107,10 +107,11 @@ export function intentWord(type: Intent, arg?: Arg, r: Recipe = RECIPE): string 
   if (type === 'GOTO') return `geh zu Schritt ${arg ?? '…'}`;
   if (type === 'QUANTITY') return `wie viel ${ingredient(String(arg), r)?.name ?? arg}?`;
   if (type === 'TIMER') return arg ? `timer ${arg} minuten` : 'timer';
+  if (type === 'TIMER_STOP') return arg === 'alle' ? 'alle timer stopp' : arg ? `timer ${arg} stopp` : 'timer stopp';
   if (type === 'SELECT_RECIPE') return `rezept ${typeof arg === 'number' ? arg : getRecipe(String(arg))?.title ?? arg ?? '…'}`;
   return {
     START: 'start', NEXT: 'weiter', BACK: 'zurück', REPEAT: 'wiederholen', QUANTITY_AMBIGUOUS: 'wie viel davon?',
-    PAUSE: 'pause', RESUME: 'fortsetzen', GUIDE_ON: 'führ mich', GUIDE_OFF: 'selbst steuern', NOT_YET: 'noch nicht',
+    PAUSE: 'pause', RESUME: 'fortsetzen', GUIDE_ON: 'automatisch', GUIDE_OFF: 'selbst steuern', NOT_YET: 'noch nicht',
     UNDO: 'nein, zurück', CANCEL: 'beenden', YES: 'ja', NO: 'nein', INGREDIENTS: 'zutaten', CLOSE: 'schliessen',
     TIMER_STOP: 'timer stopp', TIMER_LEFT: 'wie lange noch?', RECIPES: 'andere rezepte', UNKNOWN: '?',
   }[type];
@@ -125,8 +126,8 @@ const canChoose = (m: Mode) => m.kind === 'start' || m.kind === 'finished' || m.
 export function hints(s: State, now: number): string[] {
   const m = s.mode;
   switch (m.kind) {
-    case 'start': return ['start', 'führ mich', `wie viel ${s.recipe.ingredients[0].name}?`];
-    case 'self': return undoOpen(s, now) ? ['nein, zurück', 'weiter', 'wiederholen'] : ['weiter', 'zurück', 'wiederholen', 'führ mich'];
+    case 'start': return ['start', 'automatisch', `wie viel ${s.recipe.ingredients[0].name}?`];
+    case 'self': return undoOpen(s, now) ? ['nein, zurück', 'weiter', 'wiederholen'] : ['weiter', 'zurück', 'wiederholen', 'automatisch'];
     case 'guided':
       if (m.phase === 'proposing') return ['ja', 'noch nicht', 'selbst steuern'];
       return undoOpen(s, now) ? ['nein, zurück', 'weiter', 'wiederholen', 'selbst steuern'] : ['weiter', 'wiederholen', 'pause', 'selbst steuern'];
@@ -184,7 +185,7 @@ export function durationWords(ms: number): string {
 // Ergebnis eines erkannten Intents: neuer Modus (+ Ausgabe, Nebenwirkungen auf Liste/Timer/Rezept),
 // Ablehnung mit Erklärung (Regel m) oder Wiederholung der offenen Rückfrage.
 type Result =
-  | { mode: Mode; say: string | null; quantity?: string; list?: boolean; timer?: Timer | null; recipe?: Recipe }
+  | { mode: Mode; say: string | null; quantity?: string; list?: boolean; timers?: Timer[]; recipe?: Recipe }
   | { reject: string } | { ask: string };
 
 function transition(s: State, type: Intent, arg: Arg, now: number, clickAt: number): Result {
@@ -281,15 +282,27 @@ function transition(s: State, type: Intent, arg: Arg, now: number, clickAt: numb
       if (arg === undefined && !(isActive(m) || m.kind === 'paused')) return { reject: 'Wie lange? Sag zum Beispiel «Timer 10 Minuten».' };
       const ms = arg !== undefined ? min * 60_000 : stepTimerMs(R, n);
       const label = arg !== undefined ? `von ${durationWords(ms)}` : `für Schritt ${n}`;
-      return { mode: m, say: `${s.timer ? 'Neuer Timer' : 'Timer gestellt'}: ${durationWords(ms)}.`, timer: { until: now + ms, label } };
+      // Gleicher Timer nochmals (z. B. zweimal «Timer» im selben Schritt): neu starten statt doppelt
+      const same = s.timers.find((t) => t.label === label);
+      if (!same && s.timers.length >= TIMER_MAX_COUNT) return { reject: `Es laufen schon ${TIMER_MAX_COUNT} Timer. Sag zum Beispiel «Timer 1 stopp».` };
+      let no_ = same?.no ?? 1;
+      while (!same && s.timers.some((t) => t.no === no_)) no_++;
+      const timers = [...s.timers.filter((t) => t !== same), { no: no_, until: now + ms, label }].sort((a, b) => a.no - b.no);
+      return { mode: m, say: `Timer ${no_} ${same ? 'neu gestartet' : 'gestellt'}: ${durationWords(ms)}.`, timers };
     }
 
-    case 'TIMER_STOP':
-      if (s.timer) return { mode: m, say: 'Timer gestoppt.', timer: null };
-      return no('Es läuft kein Timer.');
+    case 'TIMER_STOP': {
+      if (!s.timers.length) return no('Es läuft kein Timer.');
+      if (arg === 'alle') return { mode: m, say: s.timers.length > 1 ? 'Alle Timer gestoppt.' : `Timer ${s.timers[0].no} gestoppt.`, timers: [] };
+      if (arg === undefined && s.timers.length > 1)
+        return { reject: `Welcher Timer? Sag zum Beispiel «Timer ${s.timers[0].no} stopp» oder «alle Timer stopp».` };
+      const t = arg === undefined ? s.timers[0] : s.timers.find((x) => x.no === Number(arg));
+      if (!t) return no(`Timer ${arg} gibt es nicht.`);
+      return { mode: m, say: `Timer ${t.no} gestoppt.`, timers: s.timers.filter((x) => x !== t) };
+    }
 
     case 'TIMER_LEFT':
-      if (s.timer) return { mode: m, say: `Timer ${s.timer.label}: noch ${durationWords(s.timer.until - now)}.` };
+      if (s.timers.length) return { mode: m, say: s.timers.map((t) => `Timer ${t.no} ${t.label}: noch ${durationWords(t.until - now)}.`).join(' ') };
       return no('Es läuft kein Timer.');
 
     case 'RECIPES': {
@@ -317,11 +330,11 @@ function transition(s: State, type: Intent, arg: Arg, now: number, clickAt: numb
       return no(isActive(m) ? 'Es läuft schon.' : 'Gerade ist nichts pausiert.');
 
     case 'GUIDE_ON':
-      if (m.kind === 'guided') return no('Der Führungsmodus ist schon aktiv.');
+      if (m.kind === 'guided') return no('Der automatische Modus ist schon aktiv.');
       if (m.kind === 'paused') return no('Zuerst fortsetzen.');
       if (m.kind === 'self' || m.kind === 'start') {
         const n = m.kind === 'self' ? m.step : 1;
-        return { mode: reading(R, n, now), say: `Führungsmodus aktiv. ${stepSpeech(n, R)}` };
+        return { mode: reading(R, n, now), say: `Automatisch: Ich führe dich. ${stepSpeech(n, R)}` };
       }
       return no('Gerade nicht möglich.');
 
@@ -393,7 +406,7 @@ function apply(s: State, type: Intent, arg: Arg, now: number, voice: boolean, cl
       ? { to: s.mode, until: now + UNDO_MS }
       : changed ? null : s.undo,
     list: r.list ?? (changed ? false : s.list),
-    timer: r.timer !== undefined ? r.timer : s.timer,
+    timers: r.timers ?? s.timers,
   };
 }
 
@@ -411,17 +424,18 @@ function tick(s: State, now: number): State {
       out = { ...s, mode: { ...m, phase: 'proposing', until: null }, say: { text, at: now } };
     }
   }
-  // Timer abgelaufen: Alarm (gesprochen + sichtbar), Modus bleibt
-  if (out.timer && now >= out.timer.until) {
-    const text = `Der Timer ${out.timer.label} ist abgelaufen!`;
-    out = { ...out, timer: null, say: { text, at: now }, feedback: { kind: 'alarm', text: `⏰ ${text}`, at: now } };
+  // Timer abgelaufen: Alarm (gesprochen + sichtbar), Modus bleibt; mehrere gleichzeitig in einer Meldung
+  const due = out.timers.filter((t) => now >= t.until);
+  if (due.length) {
+    const text = due.map((t) => `Der Timer ${t.no} ${t.label} ist abgelaufen!`).join(' ');
+    out = { ...out, timers: out.timers.filter((t) => now < t.until), say: { text, at: now }, feedback: { kind: 'alarm', text: `⏰ ${text}`, at: now } };
   }
   return out;
 }
 
 // Nächster Zeitpunkt, zu dem TICK etwas bewirkt (für den Server-Timer)
 export function nextTick(s: State): number | null {
-  const t = [s.mode.kind === 'guided' ? s.mode.until : null, s.timer?.until ?? null].filter((x): x is number => x !== null);
+  const t = [s.mode.kind === 'guided' ? s.mode.until : null, ...s.timers.map((x) => x.until)].filter((x): x is number => x !== null);
   return t.length ? Math.min(...t) : null;
 }
 

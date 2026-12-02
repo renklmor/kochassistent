@@ -192,7 +192,7 @@ try {
       await how.start();
       await w.say('GOTO', 4); // kurzer Schritt: wenig Wartezeit bis «Bereit für Schritt 5?»
       if (m === 'voice') await w.say('GUIDE_ON');
-      else if (m === 'touch') await t.click('Führ mich');
+      else if (m === 'touch') await t.click('Automatisch');
       else await t.key('f');
       check((await t.text('.mode')).includes('Ich führe dich'), 'Modus-Anzeige: Führungsmodus');
       const end = Date.now() + 30_000;

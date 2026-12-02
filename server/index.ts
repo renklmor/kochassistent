@@ -8,7 +8,7 @@ import path from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { reduce, initialState, describe, ingredient, nextTick, INTENTS, type State, type Intent, type MachineEvent } from '../src/logic/machine.ts';
 import { catalog, getRecipe } from '../src/logic/recipe.ts';
-import { MIC_PROCESS_MS, NOISE_INPUTS, PROCESS_MS, SLOW_PROCESS_MS, TIMER_MAX_MIN } from '../src/config.ts';
+import { MIC_PROCESS_MS, NOISE_INPUTS, PROCESS_MS, SLOW_PROCESS_MS, TIMER_MAX_COUNT, TIMER_MAX_MIN } from '../src/config.ts';
 import { importRecipe, loadRecipes } from './recipes.ts';
 
 const DEV = process.argv.includes('--dev');
@@ -179,6 +179,7 @@ function validInput(m: { intent?: unknown; arg?: unknown; source?: unknown; tran
   if (m.intent === 'QUANTITY') return typeof m.arg === 'string' && !!ingredient(m.arg, state.recipe);
   if (m.intent === 'SELECT_RECIPE') return int(catalog().length) || (typeof m.arg === 'string' && !!getRecipe(m.arg));
   if (m.intent === 'TIMER') return m.arg === undefined || int(TIMER_MAX_MIN);
+  if (m.intent === 'TIMER_STOP') return m.arg === undefined || m.arg === 'alle' || int(TIMER_MAX_COUNT);
   return m.arg === undefined;
 }
 

@@ -175,7 +175,7 @@ Querschnittsregeln:
 ### 3.4b Erweiterung v3: Zutatenliste, Timer, Rezeptauswahl
 
 Neu im Zustand: `recipe` (das aktuelle Rezept, Standard «Rotes Curry»), `list` (Zutatenliste offen),
-`timer: { until, label } | null`, Modus `choose(options, resumeTo)`. T1–T6 bleiben unverändert: Sie
+`timers: { no, until, label }[]` (höchstens 5), Modus `choose(options, resumeTo)`. T1–T6 bleiben unverändert: Sie
 beginnen in `start` mit dem Standardrezept und benutzen keinen der neuen Intents.
 
 | Intent \ Zustand | start | self(n) / guided(n, …) | paused | clarify, confirmCancel | choose | finished, cancelled |
@@ -184,7 +184,8 @@ beginnen in `start` mit dem Standardrezept und benutzen keinen der neuen Intents
 | CLOSE | Liste offen: zu; sonst – | dito | dito | Frage | → resumeTo | dito |
 | TIMER(min) 1…180 | Timer min | Timer min | Timer min | Frage | Frage | Timer min |
 | TIMER (ohne min) | – («Wie lange?») | Timer = Dauer(n)·TIME_FACTOR | wie links | Frage | Frage | – |
-| TIMER_STOP / TIMER_LEFT | Timer läuft: stoppen / Restzeit sagen; sonst – | dito | dito | Frage | Frage | dito |
+| TIMER_STOP(k \| alle \| –) | Timer k bzw. alle stoppen; ohne Nummer: nur bei genau einem Timer, sonst – («Welcher Timer?»); kein Timer: – | dito | dito | Frage | Frage | dito |
+| TIMER_LEFT | Restzeit aller Timer sagen; kein Timer: – | dito | dito | Frage | Frage | dito |
 | RECIPES | ≥ 2 Rezepte: choose(r = start) | – («Zuerst das Kochen beenden») | – (dito) | Frage | Frage | choose(r) |
 | SELECT_RECIPE(k \| id) | Rezept laden → start | – («Zuerst das Kochen beenden») | – (dito) | Frage | gültig: Rezept laden → start; sonst Frage | Rezept laden → start |
 | NO / BACK / CANCEL | (wie 3.4) | (wie 3.4) | (wie 3.4) | (wie 3.4) | → resumeTo | (wie 3.4) |
@@ -194,7 +195,9 @@ Regeln:
 - **Liste** bleibt bei Intents ohne Modusänderung offen (Menge, Wiederholen, Timer) und schliesst bei
   jeder Modusänderung (wie die Mengen-Einblendung).
 - **Timer** läuft unabhängig vom Modus weiter, auch in Pause, Rückfragen und nach dem Beenden
-  (Küchenrealität: der Topf kocht weiter). Neuer TIMER ersetzt den laufenden. Er lässt das
+  (Küchenrealität: der Topf kocht weiter). Jeder TIMER bekommt die kleinste freie Nummer (1…5); ein
+  Timer mit gleicher Beschriftung (z. B. zweimal «Timer» im selben Schritt) wird neu gestartet statt
+  verdoppelt; ab 5 laufenden Timern wird ein neuer abgelehnt. TIMER lässt das
   Rückgängig-Fenster offen. RESET und Rezeptwechsel stoppen ihn.
 - **Rezept laden** (SELECT_RECIPE, Wizard-Steuerung `recipe`) = Anfangszustand des neuen Rezepts:
   Timer, Liste, Menge, Rückgängig zurückgesetzt. Mitten im Kochen nie, damit kein Fortschritt
@@ -210,7 +213,7 @@ Regeln:
 | guided(n, working) | jetzt ≥ until | guided(n, proposing, until = null) | «Bereit für Schritt n+1?» bzw. am Ende «Bist du mit dem letzten Schritt fertig?» |
 | guided(n, proposing) | – | bleibt (wartet immer auf Bestätigung) | – |
 | alle anderen | – | bleibt | – |
-| (jeder Zustand) | Timer läuft und jetzt ≥ timer.until | Modus bleibt, `timer = null` | «Der Timer … ist abgelaufen!», Feedback `alarm` (assertiv, 15 s sichtbar) |
+| (jeder Zustand) | ein Timer mit jetzt ≥ until | Modus bleibt, abgelaufene Timer entfernt, die anderen laufen weiter | «Der Timer … ist abgelaufen!», Feedback `alarm` (assertiv, 15 s sichtbar) |
 
 reading-Dauer = Länge des Vorlesetexts × `READ_MS_PER_CHAR` (Schätzung, im README als Grenze).
 
@@ -218,8 +221,8 @@ reading-Dauer = Länge des Vorlesetexts × `READ_MS_PER_CHAR` (Schätzung, im RE
 
 | Zustand | Hinweise (3–4) |
 |---|---|
-| start | ‹start› · ‹führ mich› · ‹wie viel Kokosmilch?› |
-| self | ‹weiter› · ‹zurück› · ‹wiederholen› · ‹führ mich› |
+| start | ‹start› · ‹automatisch› · ‹wie viel Kokosmilch?› |
+| self | ‹weiter› · ‹zurück› · ‹wiederholen› · ‹automatisch› |
 | self, Rückgängig offen | ‹nein, zurück› · ‹weiter› · ‹wiederholen› |
 | guided reading/working | ‹weiter› · ‹wiederholen› · ‹pause› · ‹selbst steuern› |
 | guided reading/working, Rückgängig offen | ‹nein, zurück› · ‹weiter› · ‹wiederholen› · ‹selbst steuern› |
@@ -351,7 +354,11 @@ Der Server prüft jede Nachricht und verwirft alles andere:
 ### Server-Timer
 Genau zwei Timer, beide aus dem Zustand abgeleitet und nach jedem Ereignis neu gesetzt:
 `pending.until` → `PROCESS`, `nextTick(state)` = das Frühere aus `mode.until` (nur guided) und
-`timer.until` → `TICK`.
+allen `timers[].until` → `TICK`.
+
+Umbenennung (v3): Der Sprachbefehl für GUIDE_ON heisst «Automatisch» (Button, Hinweise, Ausgabe),
+weil «führ mich» oft als «für mich» erkannt wurde. Die Erkennung akzeptiert weiterhin «führ mich» und
+«für mich» als ganze Äusserung.
 
 ---
 

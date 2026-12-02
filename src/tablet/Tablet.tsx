@@ -1,7 +1,7 @@
 // Tablet-Container: Sync, Sprachausgabe, Tastenkürzel, Wake Lock. Die Darstellung steckt in TabletView.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSync, useServerNow } from '../sync.ts';
-import { initialState, type State } from '../logic/machine.ts';
+import { initialState, stepOf, type State } from '../logic/machine.ts';
 import { ACK_MS } from '../config.ts';
 import { BrowserTTS } from '../speech/BrowserTTS.ts';
 import { WizardInput } from '../speech/WizardInput.ts';
@@ -93,7 +93,8 @@ export function Tablet() {
         f: a(m.kind === 'guided' ? 'GUIDE_OFF' : 'GUIDE_ON'),
         Escape: a(dialog ? 'NO' : st.list ? 'CLOSE' : 'CANCEL'),
         z: a(st.list ? 'CLOSE' : 'INGREDIENTS'),
-        t: a(st.timer ? 'TIMER_STOP' : 'TIMER'),
+        // T: Timer des aktuellen Schritts starten bzw. stoppen (weitere Timer per Statusleiste oder Sprache)
+        t: (() => { const own = st.timers.find((x) => x.label === `für Schritt ${stepOf(m)}`); return own ? a('TIMER_STOP', own.no) : a('TIMER'); })(),
         a: a('RECIPES'),
       };
       // Rezeptauswahl: Ziffer = Rezept n

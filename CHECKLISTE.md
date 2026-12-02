@@ -102,7 +102,7 @@ Import per Link oder eingefügtem Text, Küchentimer, Zutatenliste per Sprache. 
   - T2: Mengen Kokosmilch/Currypaste, dazu einmal «Wie viel davon?» (Wizard-Taste W)
   - T3: Lärm-Modus → Touch-Hinweis → per Touch weiter
   - T4: Pause und Fortsetzen
-  - T5: «Führ mich» → «Bereit für Schritt X?» bestätigen → «Selbst steuern»
+  - T5: «Automatisch» → «Bereit für Schritt X?» bestätigen → «Selbst steuern»
   - T6: Beenden → Nein, dann Beenden → Ja
 - [ ] **Wizard-Reaktion:** Schafft der Wizard es, schnell genug zu klicken?
   - Kürzel stehen unten im Wizard.
@@ -125,7 +125,7 @@ Import per Link oder eingefügtem Text, Küchentimer, Zutatenliste per Sprache. 
 ## 7. Neu in v3 (Rezepte, Import, Timer)
 
 - [ ] Vor jeder Testsitzung: Wizard › «Rezept» steht auf **Rotes Curry** (T1–T6 sind dafür geschrieben)
-- [ ] Mikrofon-Demo: «Zutaten», «schliessen», «Timer», «Timer 5 Minuten», «wie lange noch?», «Timer stopp»,
+- [ ] Mikrofon-Demo: «Zutaten», «schliessen», «Timer», «Timer 5 Minuten», «wie lange noch?», zwei Timer gleichzeitig, «Timer 2 stopp», «alle Timer stopp», «automatisch»,
       «andere Rezepte», «Rezept zwei», «Linsensuppe kochen» – was wird falsch verstanden?
 - [ ] Timer-Alarm im Raum hörbar? (Sprachausgabe; das Tablet piept nicht)
 - [ ] Ein echtes Rezept per Link importieren (z. B. Fooby/Swissmilk) und im Tablet durchklicken:

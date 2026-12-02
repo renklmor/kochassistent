@@ -224,7 +224,12 @@ describe('Server', () => {
     expect(last.state.recipe.id).toBe('aelplermagronen');
     touch('TIMER', 2);
     await sleep(50);
-    expect(last.state.timer.label).toBe('von 2 Minuten');
+    expect(last.state.timers.map((t: { label: string }) => t.label)).toEqual(['von 2 Minuten']);
+    touch('TIMER', 3);
+    touch('TIMER_STOP', 9); // verworfen (keine gültige Timer-Nummer)
+    touch('TIMER_STOP', 'alle');
+    await sleep(50);
+    expect(last.state.timers).toEqual([]);
     ctl('recipe', 'rotes-curry');
     await sleep(50);
   });

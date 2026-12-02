@@ -23,7 +23,7 @@ function Btn(p: { label: string; voice?: string; keyHint?: string; className?: s
   );
 }
 
-// Der Modus unter Pause und Rückfragen (bestimmt, was «Führ mich»/«Selbst steuern» anzeigt)
+// Der Modus unter Pause und Rückfragen (bestimmt, was «Automatisch»/«Selbst steuern» anzeigt)
 const underlying = (m: Mode): Mode => ('resumeTo' in m ? underlying(m.resumeTo) : m);
 
 // Modus direkt über dem Schritttext (Text + Farbe + Symbol), inkl. Feedforward: was «weiter» jetzt bewirkt.
@@ -97,9 +97,10 @@ export function TabletView({ s, now, connected, speaking, wake, mic: micState, h
         {undoLeft > 0 && !modal && (
           <Btn className="undo" label={`Rückgängig (${undoLeft} s)`} voice="«nein, zurück»" keyHint="U" onPress={(src) => act('UNDO', src)} />
         )}
-        {s.timer && (
-          <Btn className="timer" label={`⏱ ${clock(s.timer.until - now)}`} voice="«Timer stopp»" keyHint="T" onPress={(src) => act('TIMER_STOP', src)} />
-        )}
+        {s.timers.map((t) => (
+          <Btn key={t.no} className="timer" label={`⏱ ${s.timers.length > 1 ? `${t.no} · ` : ''}${clock(t.until - now)}`}
+            voice={s.timers.length > 1 ? `«Timer ${t.no} stopp»` : '«Timer stopp»'} onPress={(src) => act('TIMER_STOP', src, t.no)} />
+        ))}
         {wake !== 'aktiv' && <span className="small wake">Bildschirm: {wake}</span>}
       </header>
 
@@ -138,12 +139,14 @@ export function TabletView({ s, now, connected, speaking, wake, mic: micState, h
             </div>
             <p className="step-text">{R.steps[step - 1].text}</p>
             {R.steps[step - 1].ingredients.length > 0 && <IngredientButtons r={R} ids={R.steps[step - 1].ingredients} act={act} />}
-            {!s.timer && <Btn className="timer-start" label={`⏱ Timer ${durationWords(stepTimerMs(R, step))}`} voice="«Timer»" keyHint="T" onPress={(src) => act('TIMER', src)} />}
+            {!s.timers.some((t) => t.label === `für Schritt ${step}`) && (
+              <Btn className="timer-start" label={`⏱ Timer ${durationWords(stepTimerMs(R, step))}`} voice="«Timer»" keyHint="T" onPress={(src) => act('TIMER', src)} />
+            )}
           </section>
         )}
 
         {mode.kind === 'guided' && mode.phase === 'proposing' && (
-          <section className="guide-panel" aria-label="Führungsmodus">
+          <section className="guide-panel" aria-label="Automatischer Modus">
             <p className="lead">{step >= N ? 'Bist du mit dem letzten Schritt fertig?' : `Bereit für Schritt ${step + 1}?`}</p>
             <div className="row">
               <Btn className="primary" label="Ja, weiter" voice="«ja»" keyHint="J" onPress={(src) => act('YES', src)} autoFocus />
@@ -233,7 +236,7 @@ export function TabletView({ s, now, connected, speaking, wake, mic: micState, h
           <Btn label="Zutaten" keyHint="Z" onPress={(src) => act(s.list ? 'CLOSE' : 'INGREDIENTS', src)} />
           {guided
             ? <Btn className="guide on" label="Selbst steuern" keyHint="F" onPress={(src) => act('GUIDE_OFF', src)} />
-            : <Btn className="guide" label="Führ mich" voice="sag «führ mich»" keyHint="F" onPress={(src) => act('GUIDE_ON', src)} />}
+            : <Btn className="guide" label="Automatisch" voice="sag «automatisch»" keyHint="F" onPress={(src) => act('GUIDE_ON', src)} />}
           <Btn className="danger" label="Beenden" keyHint="Esc" onPress={(src) => act('CANCEL', src)} />
         </nav>
       </footer>

@@ -78,10 +78,10 @@ Für Vorführungen hört die App selbst zu – echte Spracherkennung des Browser
    HTTPS gelten als sicher).
 2. **«🎤 Mit Mikrofon starten»** klicken und den Mikrofon-Zugriff erlauben.
 3. Sprechen, z. B. «Start», «weiter», «zurück», «nochmal», «wie viel Kokosmilch?», «wie viel
-   davon?», «Schritt vier», «Pause», «fortsetzen», «führ mich», «ja», «noch nicht», «selbst
+   davon?», «Schritt vier», «Pause», «fortsetzen», «automatisch», «ja», «noch nicht», «selbst
    steuern», «beenden», «nein, zurück». Oben links steht, was die App gehört hat.
    Ausserdem: «Zutaten» / «was brauche ich?», «schliessen», «Timer» (Dauer des Schritts),
-   «Timer 10 Minuten», «wie lange noch?», «Timer stopp», «andere Rezepte», «Rezept zwei»,
+   «Timer 10 Minuten», «wie lange noch?», «Timer 2 stopp», «alle Timer stopp», «andere Rezepte», «Rezept zwei»,
    «Linsensuppe kochen» (Rezeptwahl nur in der Übersicht, am Ende oder nach dem Beenden).
 4. Optional in einem zweiten Fenster `http://localhost:5173/wizard` öffnen: Störungen einspielen
    oder eingreifen, wenn die Erkennung danebenliegt. Wizard-Klicks und Mikrofon wirken beide.
@@ -248,7 +248,7 @@ Anzeigedauer des Timer-Alarms (15 s).
 
 Testaufgaben im Überblick: T1 Schritt 1→4 mit eingespieltem Fehler und Korrektur · T2 Mengen
 Kokosmilch/Currypaste · T3 Lärm-Modus → Touch-Hinweis → Touch-Weiter · T4 Pause und Fortsetzen
-· T5 Führ mich → bestätigen → Selbst steuern · T6 Beenden mit Nein/Ja.
+· T5 Automatisch → bestätigen → Selbst steuern · T6 Beenden mit Nein/Ja.
 
 **Annahme:** Die Steuerung ist nicht technisch geschützt (kein Login). Wer im selben Netz die
 Wizard-Adresse kennt, kann steuern – deshalb im eigenen Hotspot testen.
@@ -289,9 +289,10 @@ nicht als `touch`.
 | Schrittdauer | **verkürzt** | `TIME_FACTOR` in `src/config.ts` |
 | PWA / Offline | **umgesetzt (nur HTTPS)** | App-Hülle wird gecacht, ohne Laptop-Server ist die App aber nicht bedienbar |
 | Bildschirm bleibt an | **umgesetzt, falls verfügbar** | Screen Wake Lock API; Status in der Statusleiste |
+| Befehl «Automatisch» (Führungsmodus) | **umgesetzt** | ersetzt «führ mich», das die Erkennung oft als «für mich» verstand; «führ mich» und «für mich» (allein) gelten weiterhin |
 | Weckwort («Hey …») | nicht umgesetzt | |
 | Dialekterkennung (Schweizerdeutsch) | nicht umgesetzt | |
-| Küchentimer («Timer 10 Minuten», «Timer» = Schrittdauer) | **umgesetzt** | ein Timer gleichzeitig, läuft auch in Pause weiter; Alarm gesprochen + 15 s sichtbar. «Timer» ohne Minuten nutzt die Schrittdauer × `TIME_FACTOR` |
+| Küchentimer («Timer 10 Minuten», «Timer» = Schrittdauer) | **umgesetzt** | bis zu 5 Timer gleichzeitig, nummeriert («Timer 2 stopp», «alle Timer stopp»; ohne Nummer nur bei einem Timer), laufen auch in Pause weiter; Alarm gesprochen + 15 s sichtbar. «Timer» ohne Minuten nutzt die Schrittdauer × `TIME_FACTOR` |
 | Zutatenliste per Sprache | **umgesetzt** | «Zutaten» öffnet und liest die Zutaten des Schritts vor, «schliessen» schliesst |
 | Mehrere Rezepte, Rezeptwahl per Sprache/Touch/Wizard | **umgesetzt** | nur aus Übersicht, Ende, Abbruch (nie mitten im Kochen) |
 | Rezept-Import (Link, JSON-LD, Seitenquelltext, eigenes JSON) | **umgesetzt, Schätzung** | Schrittdauer und Zutaten pro Schritt werden aus dem Text geschätzt – nach dem Import prüfen |
@@ -311,9 +312,9 @@ nicht als `touch`.
 | ← | Zurück |
 | Leertaste | Pause / Fortsetzen |
 | R | Wiederholen |
-| F | Führ mich / Selbst steuern |
+| F | Automatisch / Selbst steuern |
 | Z | Zutatenliste ein/aus |
-| T | Timer für den Schritt / Timer stoppen |
+| T | Timer für den Schritt starten / stoppen (weitere Timer: Buttons in der Statusleiste) |
 | A | Andere Rezepte (Übersicht, Ende, Abbruch); in der Auswahl 1–9 = Rezept |
 | U | Rückgängig (5 s nach Schrittwechsel per Sprache) |
 | J / N | Ja / Nein (Beenden-Rückfrage, «Bereit für Schritt X?») |
@@ -329,7 +330,7 @@ Jeder Button zeigt seine Taste. Was man sagen kann, steht in der Zeile «So kann
 | → | Weiter | ← | Zurück |
 | R | Wiederholen | T | Start |
 | P | Pause | F | Fortsetzen |
-| G | Führ mich | S | Selbst steuern |
+| G | Automatisch | S | Selbst steuern |
 | N | Noch nicht | C | Beenden |
 | J | Ja | K | Nein |
 | U | Nein, zurück (Rückgängig) | X | **Nicht verstanden** |

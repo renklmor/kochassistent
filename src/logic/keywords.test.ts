@@ -5,7 +5,7 @@ import type { CatalogEntry } from './recipe.ts';
 it.each([
   ['Weiter', 'NEXT'], ['Nächster Schritt', 'NEXT'], ['Ja, weiter', 'NEXT'], ['Zurück', 'BACK'], ['Vorheriger Schritt', 'BACK'],
   ['Nochmal', 'REPEAT'], ['Kannst du das wiederholen?', 'REPEAT'], ['Stopp', 'PAUSE'], ['Pause', 'PAUSE'],
-  ['Fortsetzen', 'RESUME'], ['Führ mich', 'GUIDE_ON'], ['Selbst steuern', 'GUIDE_OFF'], ['Nein, noch nicht', 'NOT_YET'],
+  ['Fortsetzen', 'RESUME'], ['Führ mich', 'GUIDE_ON'], ['Automatisch', 'GUIDE_ON'], ['Für mich', 'GUIDE_ON'], ['Automatik bitte', 'GUIDE_ON'], ['Ist das für mich', 'UNKNOWN'], ['Manuell', 'GUIDE_OFF'], ['Selbst steuern', 'GUIDE_OFF'], ['Nein, noch nicht', 'NOT_YET'],
   ['Abbrechen', 'CANCEL'], ['Kochen beenden', 'CANCEL'], ['Ja', 'YES'], ['Okay', 'YES'], ['Nein', 'NO'],
   ['Nein, zurück', 'UNDO'], ['Rückgängig', 'UNDO'], ["Los geht's", 'START'], ['Start', 'START'],
   ['Wie viel davon?', 'QUANTITY_AMBIGUOUS'], ['Blabla', 'UNKNOWN'], ['', 'UNKNOWN'],
@@ -58,4 +58,13 @@ it('Rezepte: nur mit «Rezept» oder Titel – keine Kollision mit Schritt/Zutat
   expect(m('Kochen beenden').intent).toBe('CANCEL');
   expect(m('Mach weiter').intent).toBe('NEXT');
   expect(m('Wie viel Kokosmilch?')).toEqual({ intent: 'QUANTITY', arg: 'kokosmilch' }); // Zutat schlägt Titel nicht
+});
+
+it('Mehrere Timer: Nummer, alle, ohne Nummer', () => {
+  expect(matchIntent('Timer 2 stopp')).toEqual({ intent: 'TIMER_STOP', arg: 2 });
+  expect(matchIntent('Timer zwei stoppen')).toEqual({ intent: 'TIMER_STOP', arg: 2 });
+  expect(matchIntent('Stopp den ersten Timer')).toEqual({ intent: 'TIMER_STOP', arg: 1 });
+  expect(matchIntent('Alle Timer stopp')).toEqual({ intent: 'TIMER_STOP', arg: 'alle' });
+  expect(matchIntent('Timer aus')).toEqual({ intent: 'TIMER_STOP' });
+  expect(matchIntent('Timer 5 Minuten')).toEqual({ intent: 'TIMER', arg: 5 });
 });

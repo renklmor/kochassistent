@@ -6,7 +6,7 @@ import { ACK_MS } from '../config.ts';
 // Tastenkürzel des Wizards (nicht aktiv, solange ein Eingabefeld fokussiert ist)
 export const WIZARD_KEYS: [string, Intent, string][] = [
   ['→', 'NEXT', 'Weiter'], ['←', 'BACK', 'Zurück'], ['R', 'REPEAT', 'Wiederholen'], ['T', 'START', 'Start'],
-  ['P', 'PAUSE', 'Pause'], ['F', 'RESUME', 'Fortsetzen'], ['G', 'GUIDE_ON', 'Führ mich'], ['S', 'GUIDE_OFF', 'Selbst steuern'],
+  ['P', 'PAUSE', 'Pause'], ['F', 'RESUME', 'Fortsetzen'], ['G', 'GUIDE_ON', 'Automatisch'], ['S', 'GUIDE_OFF', 'Selbst steuern'],
   ['N', 'NOT_YET', 'Noch nicht'], ['C', 'CANCEL', 'Beenden'], ['J', 'YES', 'Ja'], ['K', 'NO', 'Nein'],
   ['U', 'UNDO', 'Nein, zurück'], ['W', 'QUANTITY_AMBIGUOUS', 'Wie viel davon?'], ['X', 'UNKNOWN', 'Nicht verstanden'],
   ['Z', 'INGREDIENTS', 'Zutaten'], ['Q', 'CLOSE', 'Schliessen'], ['M', 'TIMER', 'Timer (Schritt)'], ['O', 'TIMER_STOP', 'Timer stopp'],
@@ -191,7 +191,7 @@ export function Wizard() {
   const m = s.mode;
   const step = stepOf(m);
   const undoOpen = !!s.undo && now < s.undo.until;
-  const rel = relevant(m, undoOpen, s.list, !!s.timer);
+  const rel = relevant(m, undoOpen, s.list, s.timers.length > 0);
   const fbFresh = s.feedback && now - s.feedback.at < ACK_MS;
   const keyOf = (i: Intent) => WIZARD_KEYS.find(([, x]) => x === i)?.[0];
 
@@ -209,7 +209,7 @@ export function Wizard() {
         <h2>Tablet {connected ? '' : '– keine Verbindung!'}</h2>
         <p className="state">{describe(m)}{meta.participant && ` · ${meta.participant}`}{meta.task && ` · ${meta.task}`} · {R.title}</p>
         {step > 0 && <p><strong>Schritt {step}/{R.steps.length}:</strong> {R.steps[step - 1].text}</p>}
-        {(s.list || s.timer) && <p>{s.list && '📋 Zutatenliste offen '}{s.timer && `⏱ Timer ${s.timer.label}: noch ${Math.max(0, Math.ceil((s.timer.until - now) / 1000))} s`}</p>}
+        {(s.list || s.timers.length > 0) && <p>{s.list && '📋 Zutatenliste offen '}{s.timers.map((t) => `⏱ Timer ${t.no} ${t.label}: noch ${Math.max(0, Math.ceil((t.until - now) / 1000))} s`).join(' · ')}</p>}
         {m.kind === 'guided' && m.until !== null && <p>⏱ {m.phase}: noch {Math.max(0, Math.ceil((m.until - now) / 1000))} s</p>}
         <p className={fbFresh ? 'fresh' : 'stale'}>Rückmeldung: {s.feedback?.text ?? '–'}</p>
         {s.pending && <p className="fresh">⏳ verarbeitet «{s.pending.word}» – noch {Math.max(0, Math.ceil((s.pending.until - now) / 1000))} s (weitere Klicks werden verworfen)</p>}
@@ -227,7 +227,7 @@ export function Wizard() {
           {intentBtn('START', 'Start')}
           {intentBtn('PAUSE', 'Pause')}
           {intentBtn('RESUME', 'Fortsetzen')}
-          {intentBtn('GUIDE_ON', 'Führ mich')}
+          {intentBtn('GUIDE_ON', 'Automatisch')}
           {intentBtn('GUIDE_OFF', 'Selbst steuern')}
           {intentBtn('NOT_YET', 'Noch nicht')}
           {intentBtn('CANCEL', 'Beenden')}
@@ -253,6 +253,8 @@ export function Wizard() {
           {[1, 5, 10, 20].map((n) => intentBtn('TIMER', `Timer ${n} Min.`, n))}
           {intentBtn('TIMER_LEFT', 'Wie lange noch?')}
           {intentBtn('TIMER_STOP', 'Timer stopp')}
+          {s.timers.length > 1 && s.timers.map((t) => intentBtn('TIMER_STOP', `Timer ${t.no} stopp`, t.no))}
+          {s.timers.length > 1 && intentBtn('TIMER_STOP', 'Alle Timer stopp', 'alle')}
         </div>
         <h3>Rezepte <small>({m.kind === 'choose' ? 'Tasten 1–9 = Rezept' : 'nur in Übersicht, Ende, Abbruch'})</small></h3>
         <div className="row">

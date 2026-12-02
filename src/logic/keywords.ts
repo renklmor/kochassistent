@@ -26,7 +26,13 @@ export function matchIntent(transcript: string, ctx: Context = {}): { intent: In
 
   // Timer vor Schritt/Mengen: «Timer 10 Minuten», «stell einen Wecker auf fünf Minuten», «wie lange noch?»
   if (has(/\btimer|\bwecker|\bstoppuhr/)) {
-    if (has(/stopp|aus\b|abbrechen|löschen|beenden/)) return { intent: 'TIMER_STOP' };
+    if (has(/stopp|aus\b|abbrechen|löschen|beenden/)) {
+      // «alle Timer stopp», «Timer 2 stopp», «zweiten Timer stoppen»; ohne Nummer: der einzige Timer
+      if (has(/\balle\b/)) return { intent: 'TIMER_STOP', arg: 'alle' };
+      const k = t.match(new RegExp(`timer (nummer |nr )?${NUM}\\b`)) ?? t.match(new RegExp(`${NUM}n? (timer|wecker)`));
+      const n = k ? num(k[k.length - 1] === 'timer' || k[k.length - 1] === 'wecker' ? k[1] : k[2]) : undefined;
+      return n && Number.isInteger(n) ? { intent: 'TIMER_STOP', arg: n } : { intent: 'TIMER_STOP' };
+    }
     if (has(/wie lange|wie viel zeit|noch\b.*\b(zeit|lange)/)) return { intent: 'TIMER_LEFT' };
     const m = t.match(new RegExp(`${NUM}\\s*(minute|minuten|min|stunde|stunden)\\b`));
     if (m) { const n = num(m[1]) * (m[2].startsWith('stund') ? 60 : 1); return Number.isInteger(n) && n >= 1 ? { intent: 'TIMER', arg: n } : { intent: 'UNKNOWN' }; }
@@ -60,8 +66,9 @@ export function matchIntent(transcript: string, ctx: Context = {}): { intent: In
   if (has(/\bzutaten|was brauche? ich|einkaufsliste/)) return { intent: 'INGREDIENTS' };
   if (has(/noch nicht/)) return { intent: 'NOT_YET' };
   if (has(/^nein\b/)) return { intent: 'NO' }; // «Nein, weiter» in einer Rückfrage = Nein
-  if (has(/führe? mich|führung/)) return { intent: 'GUIDE_ON' };
-  if (has(/(selbst|selber) steuern/)) return { intent: 'GUIDE_OFF' };
+  // «Automatisch» ersetzt «führ mich» (wird oft als «für mich» erkannt); «für mich» nur allein gesagt
+  if (has(/automati|führe? mich|führung|^(für|führ) mich( bitte)?$/)) return { intent: 'GUIDE_ON' };
+  if (has(/(selbst|selber) steuern|manuell/)) return { intent: 'GUIDE_OFF' };
   if (has(/fortsetzen|weitermachen/)) return { intent: 'RESUME' };
   if (has(/\bweiter\b|\bnächste/)) return { intent: 'NEXT' };
   if (has(/\bzurück\b|\bvorherige/)) return { intent: 'BACK' };

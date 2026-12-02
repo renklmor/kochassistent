@@ -11,3 +11,4 @@ export const NOISE_INPUTS = 2;         // Lärm-Modus: so viele Wizard-Eingaben 
 export const MIC_PROCESS_MS = 300;     // echtes Mikrofon: kurze Verarbeitung (die Erkennung selbst dauert schon)
 export const TIMER_MAX_MIN = 180;      // längster Küchentimer per Sprache («Timer 10 Minuten»)
 export const ALARM_MS = 15000;          // Timer-Alarm sichtbar (länger als Quittungen: man steht evtl. nicht am Tablet)
+export const TIMER_MAX_COUNT = 5;      // so viele Küchentimer gleichzeitig
